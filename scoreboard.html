@@ -113,6 +113,12 @@
   const params = new URLSearchParams(location.search);
   const EVENT = String(params.get('event') || CFG.event || 'swimathon').replace(/[^\w-]/g, '-');
   const STALE_HIDE_MS = 12 * 3600 * 1000; // hide lanes not updated in 12 hours (old test data)
+  // Show specific swimmers under a different lane than their phone's current lane name.
+  // { phoneId: { swimmerName: lane } } — scoreboard display only; phones are unaffected.
+  const LANE_OVERRIDES = {
+    // 2026 event: the Lane 1 phone was renamed "2b" for the second batch; keep its first batch in Lane 1.
+    dmxc6rdwyaeu500: { Ayla: '1', Jiaan: '1', Josephine: '1', Liberty: '1', Niara: '1' }
+  };
   const STALE_WARN_MS = 5 * 60 * 1000;    // flag lanes quiet for 5+ minutes (phone offline?)
 
   const COLORS = {
@@ -190,11 +196,13 @@
     const laneLabel = v => String(v ?? '').trim().replace(/^lane\s*/i, '') || '?';
     const groups = new Map();
     for (const p of phones) {
-      const label = laneLabel(p.lane), key = label.toLowerCase();
-      if (!groups.has(key)) groups.set(key, { lane: label, unit: p.unit || 'yd', phones: [], swimmers: [] });
-      const g = groups.get(key);
-      g.phones.push(p);
-      p.swimmers.forEach((s, i) => g.swimmers.push({ ...s, key: `${p.id}/${i}/${s.name}`, unit: p.unit || 'yd' }));
+      p.swimmers.forEach((s, i) => {
+        const label = laneLabel((LANE_OVERRIDES[p.id] || {})[s.name] || p.lane), key = label.toLowerCase();
+        if (!groups.has(key)) groups.set(key, { lane: label, unit: p.unit || 'yd', phones: [], swimmers: [] });
+        const g = groups.get(key);
+        if (!g.phones.includes(p)) g.phones.push(p);
+        g.swimmers.push({ ...s, key: `${p.id}/${i}/${s.name}`, unit: p.unit || 'yd' });
+      });
     }
     const lanes = [...groups.values()]
       .sort((a, b) => a.lane.localeCompare(b.lane, undefined, { numeric: true }));
