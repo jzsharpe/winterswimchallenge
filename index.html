@@ -561,10 +561,34 @@
   }
   $('menuBtn').onclick = openLane;
   $('laneSave').onclick = () => {
+    const before = state.lane;
     state.lane = $('laneName').value.trim();
     state.pool = $('poolLen').value;
     save(); closeSheets(); render();
+    if (state.lane && state.lane !== before) checkLaneShared(state.lane);
   };
+
+  // Heads-up if another phone is already counting this lane number. That's allowed (two parents can
+  // split a busy lane — the scoreboard combines them), but they must not both add the same swimmer.
+  async function checkLaneShared(lane) {
+    if (!DB) return;
+    const norm = v => String(v ?? '').trim().replace(/^lane\s*/i, '').toLowerCase();
+    try {
+      const r = await fetch(`${DB}/events/${EVENT}/lanes.json`);
+      if (!r.ok) return;
+      const all = (await r.json()) || {};
+      const now = Date.now();
+      const others = Object.entries(all).filter(([id, l]) =>
+        id !== state.deviceId && l && norm(l.lane) === norm(lane) &&
+        now - (l.updatedAt || 0) < 12 * 3600 * 1000 && l.swimmers && Object.keys(l.swimmers).length);
+      if (!others.length) return;
+      const names = others.flatMap(([, l]) => Object.values(l.swimmers).map(s => s.name));
+      alert(`Heads up: another phone is already counting Lane ${lane}` +
+        (names.length ? ` (${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''})` : '') +
+        `.\n\nThat's fine if you're splitting this lane's swimmers — the scoreboard adds you together. ` +
+        `Just don't add a swimmer the other phone is already counting.\n\nWrong lane? Tap Lane ⚙︎ to change it.`);
+    } catch (e) {}
+  }
   $('laneName').addEventListener('keydown', e => { if (e.key === 'Enter') $('laneSave').click(); });
 
   $('resetCounts').onclick = () => {

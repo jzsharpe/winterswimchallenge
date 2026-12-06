@@ -69,6 +69,7 @@
   .row.done .nm::after { content: ' ✓'; color: var(--go); }
   .row.bump { animation: bump 1.2s ease-out; }
   @keyframes bump { from { background: rgba(92,196,242,.35); } to { background: transparent; } }
+  .dup { color: var(--gold); font-weight: 700; }
   .stale { font-size: 12px; color: #ff9a8b; padding: 6px 14px; }
 
   .leaders h2 { margin: 0; padding: 10px 14px; font-size: 18px; border-bottom: 1px solid var(--line); background: rgba(255,201,74,.08); color: var(--gold); }
@@ -180,17 +181,29 @@
   // ---- Render ----
   function render() {
     const now = Date.now();
-    const lanes = Object.entries(data.lanes || {})
+    // Each phone is stored separately; phones using the same lane number are combined into one card
+    // (e.g. two parents splitting a busy lane).
+    const phones = Object.entries(data.lanes || {})
       .map(([id, l]) => ({ id, ...l, swimmers: Object.values(l.swimmers || {}) }))
-      .filter(l => l.swimmers.length && now - (l.updatedAt || 0) < STALE_HIDE_MS)
-      .sort((a, b) => String(a.lane).localeCompare(String(b.lane), undefined, { numeric: true }));
+      .filter(l => l.swimmers.length && now - (l.updatedAt || 0) < STALE_HIDE_MS);
+    const laneLabel = v => String(v ?? '').trim().replace(/^lane\s*/i, '') || '?';
+    const groups = new Map();
+    for (const p of phones) {
+      const label = laneLabel(p.lane), key = label.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { lane: label, unit: p.unit || 'yd', phones: [], swimmers: [] });
+      const g = groups.get(key);
+      g.phones.push(p);
+      p.swimmers.forEach((s, i) => g.swimmers.push({ ...s, key: `${p.id}/${i}/${s.name}`, unit: p.unit || 'yd' }));
+    }
+    const lanes = [...groups.values()]
+      .sort((a, b) => a.lane.localeCompare(b.lane, undefined, { numeric: true }));
 
     const totals = {}; let lengths = 0, swimmers = 0;
     const all = [];
     for (const l of lanes) for (const s of l.swimmers) {
-      totals[l.unit || 'yd'] = (totals[l.unit || 'yd'] || 0) + (s.dist || 0);
+      totals[s.unit] = (totals[s.unit] || 0) + (s.dist || 0);
       lengths += s.lengths || 0; swimmers++;
-      all.push({ ...s, lane: l.lane, unit: l.unit || 'yd' });
+      all.push({ ...s, lane: l.lane });
     }
     const units = Object.keys(totals);
     $('total').innerHTML = units.length
@@ -205,28 +218,30 @@
 
     const leaders = all.filter(s => s.lengths > 0).sort((a, b) => b.lengths - a.lengths).slice(0, 8);
     const changed = new Set();
-    for (const l of lanes) l.swimmers.forEach((s, i) => {
-      const k = `${l.id}/${i}/${s.name}`;
-      if (prevLengths[k] != null && prevLengths[k] !== s.lengths) changed.add(k);
-      prevLengths[k] = s.lengths;
-    });
+    for (const l of lanes) for (const s of l.swimmers) {
+      if (prevLengths[s.key] != null && prevLengths[s.key] !== s.lengths) changed.add(s.key);
+      prevLengths[s.key] = s.lengths;
+    }
 
     const laneHtml = lanes.map(l => {
       const ldist = l.swimmers.reduce((a, s) => a + (s.dist || 0), 0);
-      const quiet = now - (l.updatedAt || 0) > STALE_WARN_MS && l.swimmers.some(s => s.startedAt && !s.finishedAt);
-      const rows = l.swimmers.slice().map((s, i) => ({ s, i })).sort((a, b) => b.s.lengths - a.s.lengths).map(({ s, i }) => {
+      const quietPhone = l.phones.find(p => now - (p.updatedAt || 0) > STALE_WARN_MS && p.swimmers.some(s => s.startedAt && !s.finishedAt));
+      // Same swimmer name on two different phones in one lane — probably being double-counted.
+      const nameCount = {};
+      for (const s of l.swimmers) { const n = s.name.trim().toLowerCase(); nameCount[n] = (nameCount[n] || 0) + 1; }
+      const rows = l.swimmers.slice().sort((a, b) => b.lengths - a.lengths).map(s => {
         const c = colorFor(s.desc);
-        const k = `${l.id}/${i}/${s.name}`;
-        return `<div class="row ${s.finishedAt ? 'done' : ''} ${changed.has(k) ? 'bump' : ''}">
+        const dup = l.phones.length > 1 && nameCount[s.name.trim().toLowerCase()] > 1;
+        return `<div class="row ${s.finishedAt ? 'done' : ''} ${changed.has(s.key) ? 'bump' : ''}">
           <span class="chip" style="background:${c || 'transparent'}"></span>
-          <div class="nm">${esc(s.name)}<small>${s.avgMs ? 'avg 50 ' + fmt(s.avgMs) : (s.startedAt ? 'swimming' : 'not started')}${s.desc ? ' · ' + esc(s.desc) : ''}</small></div>
-          <div class="len"><b>${s.lengths}</b><small>${s.dist} ${esc(l.unit || 'yd')}</small></div>
+          <div class="nm">${esc(s.name)}<small>${dup ? '<span class="dup">⚠ on 2 phones</span> · ' : ''}${s.avgMs ? 'avg 50 ' + fmt(s.avgMs) : (s.startedAt ? 'swimming' : 'not started')}${s.desc ? ' · ' + esc(s.desc) : ''}</small></div>
+          <div class="len"><b>${s.lengths}</b><small>${s.dist} ${esc(s.unit)}</small></div>
         </div>`;
       }).join('');
       return `<section class="lane">
-        <h2>Lane ${esc(l.lane)} <span>${ldist.toLocaleString()} ${esc(l.unit || 'yd')}</span></h2>
+        <h2>Lane ${esc(l.lane)} <span>${l.phones.length > 1 ? `${l.phones.length} counters · ` : ''}${ldist.toLocaleString()} ${esc(l.unit)}</span></h2>
         ${rows}
-        ${quiet ? `<div class="stale">No update for ${ago(now - l.updatedAt)} — counter's phone may be offline</div>` : ''}
+        ${quietPhone ? `<div class="stale">No update for ${ago(now - quietPhone.updatedAt)} — ${l.phones.length > 1 ? 'a' : 'the'} counter's phone may be offline</div>` : ''}
       </section>`;
     }).join('');
 
