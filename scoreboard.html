@@ -212,7 +212,9 @@
     $('meta').textContent = `${lengths.toLocaleString()} lengths · ${swimmers} swimmer${swimmers === 1 ? '' : 's'} · ${lanes.length} lane${lanes.length === 1 ? '' : 's'}`;
 
     if (!lanes.length) {
-      $('body').innerHTML = `<div class="empty">Waiting for lanes… Counts show up here as soon as lane counters start adding swimmers.</div>`;
+      const hidden = Object.values(data.lanes || {}).filter(l => l && l.swimmers && now - (l.updatedAt || 0) >= STALE_HIDE_MS).length;
+      $('body').innerHTML = `<div class="empty">Waiting for lanes… Counts show up here as soon as lane counters start adding swimmers.${
+        hidden ? `<br><br><small>${hidden} older lane${hidden === 1 ? ' is' : 's are'} hidden because ${hidden === 1 ? 'it hasn’t' : 'they haven’t'} been updated in over 12 hours (earlier tests). Any new tap brings a lane back.</small>` : ''}</div>`;
       return;
     }
 

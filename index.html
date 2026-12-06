@@ -308,7 +308,9 @@
       })
     };
     try {
-      const r = await fetch(`${DB}/events/${EVENT}/lanes/${state.deviceId}.json`, { method: 'PUT', body: JSON.stringify(body) });
+      // No swimmers → remove this phone's entry rather than storing an empty lane.
+      const r = await fetch(`${DB}/events/${EVENT}/lanes/${state.deviceId}.json`,
+        state.swimmers.length ? { method: 'PUT', body: JSON.stringify(body) } : { method: 'DELETE' });
       if (!r.ok) throw new Error(r.status);
       setSync('ok', 'Live');
     } catch (e) {
