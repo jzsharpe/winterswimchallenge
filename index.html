@@ -564,7 +564,7 @@
   $('menuBtn').onclick = openLane;
   $('laneSave').onclick = () => {
     const before = state.lane;
-    state.lane = $('laneName').value.trim();
+    state.lane = $('laneName').value.trim().replace(/^lane\s*/i, '').slice(0, 20); // "Lane 3" → "3"
     state.pool = $('poolLen').value;
     save(); closeSheets(); render();
     if (state.lane && state.lane !== before) checkLaneShared(state.lane);
