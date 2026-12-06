@@ -237,13 +237,16 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="config.js"></script>
+<script src="config.js?v=2"></script>
 <script>
 (() => {
   // ?slot=2 (any short name) keeps a completely separate lane in this browser —
   // handy for testing several lanes from one computer.
   const SLOT = (new URLSearchParams(location.search).get('slot') || '').replace(/[^\w-]/g, '').slice(0, 20);
-  const KEY = 'swimathon-lane-v1' + (SLOT ? '-' + SLOT : '');
+  // Storage is tied to the event code, so a new event starts every phone with a clean lane
+  // (and test lanes saved on phones never get re-sent to the real event).
+  const EVENT_KEY = String((window.SWIM_CONFIG || {}).event || 'swimathon').replace(/[^\w-]/g, '-');
+  const KEY = 'swimlane-' + EVENT_KEY + (SLOT ? '-' + SLOT : '');
   const MIN_GAP_MS = 5000; // ignore a second tap on the same swimmer within 5s
 
   const COLORS = {
