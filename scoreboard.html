@@ -101,7 +101,8 @@
       <div>
         <h1>Winter Swim Challenge</h1>
         <div class="sub"><span class="live" id="live">Connecting…</span><span id="updated"></span>
-          <button class="fs" id="fsBtn">Full screen</button></div>
+          <button class="fs" id="fsBtn">Full screen</button>
+          <button class="fs" id="csvBtn">Download results</button></div>
       </div>
     </div>
     <div class="total">
@@ -148,6 +149,7 @@
   let data = {};          // { lanes: { deviceId: {...} } }
   let prevLengths = {};   // for highlight on change
   let lastMsg = 0;
+  let lastSessions = [];  // what's on screen, for the spreadsheet download
 
   if (!DB) {
     $('live').textContent = 'Not set up';
@@ -244,6 +246,7 @@
     }
     const sessList = [...sessions.values()].sort((a, b) =>
       (a.session === '') - (b.session === '') || a.session.localeCompare(b.session, undefined, { numeric: true }));
+    lastSessions = sessList;
 
     // Session tabs (only when there's more than one session).
     if (filter && !sessions.has(filter)) filter = '';
@@ -337,6 +340,43 @@
     if (lastMsg && Date.now() - lastMsg > 70000) live(false); // Firebase sends keep-alives every ~30s
     render();
   }, 15000);
+
+  // Spreadsheet of every swimmer (all sessions), plus lane, session and team totals.
+  $('csvBtn').onclick = () => {
+    const sec = ms => ms == null ? '' : (Math.round(ms / 100) / 10).toFixed(1);
+    const clockOf = ms => { if (ms == null) return ''; const t = Math.floor(ms / 1000); return `${Math.floor(t / 3600)}:${String(Math.floor(t % 3600 / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+    const startTime = t => t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    const rows = [['Session', 'Lane', 'Swimmer', 'Description', 'Lengths', 'Distance', 'Unit', 'Miles', 'Avg 50 (sec)', 'Avg 50', 'Start time', 'Total time', 'Finished']];
+    const totalRows = [];
+    let allLengths = 0, allMiles = 0; const allDist = {};
+    for (const s of lastSessions) {
+      let sLengths = 0, sMiles = 0; const sDist = {};
+      for (const l of s.lanes) {
+        let lLengths = 0, lMiles = 0; const lDist = {};
+        for (const w of l.swimmers.slice().sort((a, b) => (b.lengths || 0) - (a.lengths || 0))) {
+          const end = w.finishedAt || w.lastTap;
+          const m = miles(w.dist, w.unit);
+          rows.push([s.session, l.lane, w.name, w.desc || '', w.lengths || 0, w.dist || 0, w.unit, m.toFixed(2),
+            sec(w.avgMs), w.avgMs ? fmt(w.avgMs) : '', startTime(w.startedAt),
+            w.startedAt && end > w.startedAt ? clockOf(end - w.startedAt) : '', w.finishedAt ? 'yes' : '']);
+          lLengths += w.lengths || 0; lMiles += m; lDist[w.unit] = (lDist[w.unit] || 0) + (w.dist || 0);
+        }
+        for (const [u, d] of Object.entries(lDist)) totalRows.push([s.session, l.lane, `Lane ${l.lane} total`, '', lLengths, d, u, lMiles.toFixed(2)]);
+        sLengths += lLengths; sMiles += lMiles; for (const [u, d] of Object.entries(lDist)) sDist[u] = (sDist[u] || 0) + d;
+      }
+      for (const [u, d] of Object.entries(sDist)) totalRows.push([s.session, '', s.session ? `Session ${s.session} total` : 'Other lanes total', '', sLengths, d, u, sMiles.toFixed(2)]);
+      allLengths += sLengths; allMiles += sMiles; for (const [u, d] of Object.entries(sDist)) allDist[u] = (allDist[u] || 0) + d;
+    }
+    for (const [u, d] of Object.entries(allDist)) totalRows.push(['', '', 'Team total', '', allLengths, d, u, allMiles.toFixed(2)]);
+    const all = [...rows, [], ...totalRows];
+    const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const csv = '\ufeff' + all.map(r => r.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `${EVENT}-results.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
 
   $('fsBtn').onclick = () => {
     const d = document.documentElement;
