@@ -44,6 +44,7 @@
   .total { text-align: right; }
   .total .big { font-size: clamp(36px, 6.5vw, 84px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; color: var(--accent); }
   .total .big small { font-size: .4em; color: var(--muted); font-weight: 600; margin-left: 4px; }
+  .total .mi { font-size: clamp(18px, 2.6vw, 32px); font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
   .total .meta { color: var(--muted); font-size: clamp(13px, 1.4vw, 17px); margin-top: 4px; }
 
   .layout { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
@@ -81,6 +82,12 @@
   .leaders .nm { font-size: 16px; }
   .leaders .v { font-weight: 700; font-variant-numeric: tabular-nums; }
 
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .tabs button { background: var(--panel); border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 7px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .sess + .sess { margin-top: 28px; }
+  .sess-h { margin: 0 0 12px; font-size: clamp(20px, 2.4vw, 30px); display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+  .sess-h span { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: clamp(14px, 1.5vw, 18px); color: var(--muted); font-weight: 600; }
   .empty { text-align: center; color: var(--muted); padding: 60px 16px; font-size: 18px; }
   .empty code { background: var(--panel); padding: 2px 6px; border-radius: 6px; }
   .fs { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 3px 9px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -99,6 +106,7 @@
     </div>
     <div class="total">
       <div class="big" id="total">0</div>
+      <div class="mi" id="miles"></div>
       <div class="meta" id="meta"></div>
     </div>
   </div>
@@ -186,19 +194,41 @@
   }
 
   // ---- Render ----
+  const miles = (dist, unit) => (dist || 0) / (unit === 'm' ? 1609.344 : 1760);
+  const mi = n => `${n.toFixed(2)} mi`;
+  const distText = list => {
+    const byUnit = {};
+    for (const s of list) byUnit[s.unit] = (byUnit[s.unit] || 0) + (s.dist || 0);
+    const units = Object.keys(byUnit);
+    if (!units.length) return '0 yd · 0.00 mi';
+    const m = list.reduce((a, s) => a + miles(s.dist, s.unit), 0);
+    return units.map(u => `${byUnit[u].toLocaleString()} ${u}`).join(' + ') + ' · ' + mi(m);
+  };
+
   function render() {
     const now = Date.now();
-    // Each phone is stored separately; phones using the same lane number are combined into one card
-    // (e.g. two parents splitting a busy lane).
-    const phones = Object.entries(data.lanes || {})
-      .map(([id, l]) => ({ id, ...l, swimmers: Object.values(l.swimmers || {}) }))
-      .filter(l => l.swimmers.length && now - (l.updatedAt || 0) < STALE_HIDE_MS);
+    // Each lane record is one session + lane (e.g. "s1-l3"), counted by one phone at a time.
+    // Older records (2026 event) are one per phone with no session; phones sharing a lane are combined.
+    // Hide lanes left over from earlier tests: anything 12+ hours older than the newest lane.
+    // (Measured against the newest lane, not the clock, so final results stay up after the event.)
+    const withSwimmers = Object.entries(data.lanes || {})
+      .map(([id, l]) => ({ id, ...l, swimmers: Object.values(l.swimmers || {}).filter(Boolean) }))
+      .filter(l => l.swimmers.length);
+    const newest = Math.max(0, ...withSwimmers.map(l => l.updatedAt || 0));
+    const phones = withSwimmers.filter(l => newest - (l.updatedAt || 0) < STALE_HIDE_MS);
     const laneLabel = v => String(v ?? '').trim().replace(/^lane\s*/i, '') || '?';
     const groups = new Map();
     for (const p of phones) {
       p.swimmers.forEach((s, i) => {
-        const label = laneLabel((LANE_OVERRIDES[p.id] || {})[s.name] || p.lane), key = label.toLowerCase();
-        if (!groups.has(key)) groups.set(key, { lane: label, unit: p.unit || 'yd', phones: [], swimmers: [] });
+        let session = p.session ? String(p.session) : '';
+        let label = laneLabel((LANE_OVERRIDES[p.id] || {})[s.name] || p.lane);
+        if (!session) {
+          // 2026 event (before session picking): lanes like "3b" were the second group.
+          const m = /^(\d+)\s*(b?)$/i.exec(label);
+          if (m) { session = m[2] ? '2' : '1'; label = m[1]; }
+        }
+        const key = session + '|' + label.toLowerCase();
+        if (!groups.has(key)) groups.set(key, { session, lane: label, unit: p.unit || 'yd', phones: [], swimmers: [] });
         const g = groups.get(key);
         if (!g.phones.includes(p)) g.phones.push(p);
         g.swimmers.push({ ...s, key: `${p.id}/${i}/${s.name}`, unit: p.unit || 'yd' });
@@ -207,35 +237,49 @@
     const lanes = [...groups.values()]
       .sort((a, b) => a.lane.localeCompare(b.lane, undefined, { numeric: true }));
 
-    const totals = {}; let lengths = 0, swimmers = 0;
-    const all = [];
-    for (const l of lanes) for (const s of l.swimmers) {
-      totals[s.unit] = (totals[s.unit] || 0) + (s.dist || 0);
-      lengths += s.lengths || 0; swimmers++;
-      all.push({ ...s, lane: l.lane });
+    // Sessions, in order; lanes with no session (older data) go last.
+    const sessions = new Map();
+    for (const l of lanes) {
+      if (!sessions.has(l.session)) sessions.set(l.session, { session: l.session, lanes: [], swimmers: [] });
+      const s = sessions.get(l.session);
+      s.lanes.push(l);
+      for (const w of l.swimmers) s.swimmers.push({ ...w, lane: l.lane });
     }
+    const sessList = [...sessions.values()].sort((a, b) =>
+      (a.session === '') - (b.session === '') || a.session.localeCompare(b.session, undefined, { numeric: true }));
+
+    // Session tabs (only when there's more than one session).
+    if (filter && !sessions.has(filter)) filter = '';
+    const shown = filter ? sessList.filter(s => s.session === filter) : sessList;
+    const tabs = sessList.length > 1 ? `<div class="tabs">${
+      [['', 'All sessions'], ...sessList.map(s => [s.session, s.session ? `Session ${s.session}` : 'Other'])]
+        .map(([k, t]) => `<button data-sess="${esc(k)}" class="${filter === k ? 'on' : ''}">${esc(t)}</button>`).join('')
+    }</div>` : '';
+
+    const all = shown.flatMap(s => s.swimmers);
+    const totals = {};
+    let lengths = 0;
+    for (const s of all) { totals[s.unit] = (totals[s.unit] || 0) + (s.dist || 0); lengths += s.lengths || 0; }
     const units = Object.keys(totals);
+    const laneCount = shown.reduce((a, s) => a + s.lanes.length, 0);
     $('total').innerHTML = units.length
       ? units.map(u => `${totals[u].toLocaleString()}<small>${u === 'm' ? 'meters' : 'yards'}</small>`).join(' + ')
       : `0<small>yards</small>`;
-    $('meta').textContent = `${lengths.toLocaleString()} lengths · ${swimmers} swimmer${swimmers === 1 ? '' : 's'} · ${lanes.length} lane${lanes.length === 1 ? '' : 's'}`;
+    $('miles').textContent = mi(all.reduce((a, s) => a + miles(s.dist, s.unit), 0)).replace('mi', 'miles');
+    $('meta').textContent = `${filter ? `Session ${filter} · ` : ''}${lengths.toLocaleString()} lengths · ${all.length} swimmer${all.length === 1 ? '' : 's'} · ${laneCount} lane${laneCount === 1 ? '' : 's'}`;
 
     if (!lanes.length) {
-      const hidden = Object.values(data.lanes || {}).filter(l => l && l.swimmers && now - (l.updatedAt || 0) >= STALE_HIDE_MS).length;
-      $('body').innerHTML = `<div class="empty">Waiting for lanes… Counts show up here as soon as lane counters start adding swimmers.${
-        hidden ? `<br><br><small>${hidden} older lane${hidden === 1 ? ' is' : 's are'} hidden because ${hidden === 1 ? 'it hasn’t' : 'they haven’t'} been updated in over 12 hours (earlier tests). Any new tap brings a lane back.</small>` : ''}</div>`;
+      $('body').innerHTML = `<div class="empty">Waiting for lanes… Counts show up here as soon as lane counters start adding swimmers.</div>`;
       return;
     }
 
-    const leaders = all.filter(s => s.lengths > 0).sort((a, b) => b.lengths - a.lengths).slice(0, 8);
     const changed = new Set();
     for (const l of lanes) for (const s of l.swimmers) {
       if (prevLengths[s.key] != null && prevLengths[s.key] !== s.lengths) changed.add(s.key);
       prevLengths[s.key] = s.lengths;
     }
 
-    const laneHtml = lanes.map(l => {
-      const ldist = l.swimmers.reduce((a, s) => a + (s.dist || 0), 0);
+    const laneCard = l => {
       const quietPhone = l.phones.find(p => now - (p.updatedAt || 0) > STALE_WARN_MS && p.swimmers.some(s => s.startedAt && !s.finishedAt));
       // Same swimmer name on two different phones in one lane — probably being double-counted.
       const nameCount = {};
@@ -246,23 +290,44 @@
         return `<div class="row ${s.finishedAt ? 'done' : ''} ${changed.has(s.key) ? 'bump' : ''}">
           <span class="chip" style="background:${c || 'transparent'}"></span>
           <div class="nm">${esc(s.name)}<small>${dup ? '<span class="dup">⚠ on 2 phones</span> · ' : ''}${s.avgMs ? 'avg 50 ' + fmt(s.avgMs) : (s.startedAt ? 'swimming' : 'not started')}${s.desc ? ' · ' + esc(s.desc) : ''}</small></div>
-          <div class="len"><b>${s.lengths}</b><small>${s.dist} ${esc(s.unit)}</small></div>
+          <div class="len"><b>${s.lengths}</b><small>${(s.dist || 0).toLocaleString()} ${esc(s.unit)} · ${mi(miles(s.dist, s.unit))}</small></div>
         </div>`;
       }).join('');
       return `<section class="lane">
-        <h2>Lane ${esc(l.lane)} <span>${l.phones.length > 1 ? `${l.phones.length} counters · ` : ''}${ldist.toLocaleString()} ${esc(l.unit)}</span></h2>
+        <h2>Lane ${esc(l.lane)} <span>${l.phones.length > 1 ? `${l.phones.length} counters · ` : ''}${distText(l.swimmers)}</span></h2>
         ${rows}
         ${quietPhone ? `<div class="stale">No update for ${ago(now - quietPhone.updatedAt)} — ${l.phones.length > 1 ? 'a' : 'the'} counter's phone may be offline</div>` : ''}
       </section>`;
+    };
+
+    const named = sessList.length > 1 || (sessList[0] && sessList[0].session);
+    const sessHtml = shown.map(s => {
+      const leaders = s.swimmers.filter(w => w.lengths > 0).sort((a, b) => b.lengths - a.lengths).slice(0, 8);
+      const title = s.session ? `Session ${s.session}` : 'Other lanes';
+      const leaderHtml = leaders.length ? `<aside class="leaders"><h2>★ Most lengths${named ? ' · ' + esc(title) : ''}</h2><ol>${
+        leaders.map((w, i) => `<li><span class="rk">${i + 1}</span><span class="nm">${esc(w.name)}<small>Lane ${esc(w.lane)}</small></span><span class="v">${w.lengths}</span></li>`).join('')
+      }</ol></aside>` : '';
+      return `<section class="sess">
+        ${named ? `<h2 class="sess-h">${esc(title)} <span>${distText(s.swimmers)} · ${s.swimmers.length} swimmer${s.swimmers.length === 1 ? '' : 's'}</span></h2>` : ''}
+        <div class="layout"><div class="lanes">${s.lanes.map(laneCard).join('')}</div>${leaderHtml}</div>
+      </section>`;
     }).join('');
 
-    const leaderHtml = leaders.length ? `<aside class="leaders"><h2>★ Most lengths</h2><ol>${
-      leaders.map((s, i) => `<li><span class="rk">${i + 1}</span><span class="nm">${esc(s.name)}<small>Lane ${esc(s.lane)}</small></span><span class="v">${s.lengths}</span></li>`).join('')
-    }</ol></aside>` : '';
-
-    $('body').innerHTML = `<div class="layout"><div class="lanes">${laneHtml}</div>${leaderHtml}</div>`;
+    $('body').innerHTML = tabs + sessHtml;
     $('updated').textContent = '';
   }
+
+  // Session tabs: remember the choice in the address (?session=2) so a big screen can be left on one session.
+  let filter = String(params.get('session') || '');
+  $('body').addEventListener('click', e => {
+    const b = e.target.closest('[data-sess]');
+    if (!b) return;
+    filter = b.dataset.sess;
+    const u = new URL(location.href);
+    if (filter) u.searchParams.set('session', filter); else u.searchParams.delete('session');
+    history.replaceState(null, '', u);
+    render();
+  });
 
   setInterval(() => {
     if (lastMsg && Date.now() - lastMsg > 70000) live(false); // Firebase sends keep-alives every ~30s

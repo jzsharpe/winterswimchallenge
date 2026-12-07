@@ -32,6 +32,8 @@
     --accent-ink: #ffffff;
     --go: #1a9e5c;
     --warn: #c0392b;
+    --note: #fff4d6;
+    --note-ink: #6b4d00;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -42,9 +44,12 @@
       --line: #2e3036;
       --brand: #000000;
       --accent: #e3132f;
+      --note: #3a3016;
+      --note-ink: #ffd98a;
     }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); }
   body {
     font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -52,20 +57,30 @@
     -webkit-user-select: none; user-select: none;
   }
   button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
   input, select { font: inherit; -webkit-user-select: text; user-select: text; }
 
   header {
     position: sticky; top: 0; z-index: 5;
     background: var(--brand); color: #fff;
     padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
-    display: flex; align-items: center; gap: 10px;
   }
+  .hrow { display: flex; align-items: center; gap: 10px; }
   header h1 { font-size: 20px; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header h1 small { font-weight: 400; opacity: .75; font-size: 14px; margin-left: 6px; }
   .hbtn {
     background: rgba(255,255,255,.14); border: 0; color: #fff;
     border-radius: 10px; padding: 8px 12px; font-size: 15px; font-weight: 600;
   }
+  .clockbar {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.15);
+    font-size: 14px; color: rgba(255,255,255,.8);
+  }
+  .clockbar[hidden] { display: none; }
+  .clockbar b { color: #fff; font-size: 22px; font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .clockbar .lt { text-align: right; font-variant-numeric: tabular-nums; }
+  .clockbar .lt b { font-size: 16px; }
 
   .sync { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 5px; opacity: .9; white-space: nowrap; }
   .sync::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #9aa; }
@@ -83,18 +98,26 @@
   .logo-plate { background: #fff; border-radius: 16px; padding: 10px 14px; max-width: 320px; margin: 0 auto 20px; }
   .logo-plate img { width: 100%; height: auto; display: block; }
 
+  .banner {
+    background: var(--note); color: var(--note-ink); border-radius: 14px;
+    padding: 12px 14px; margin-bottom: 10px; font-size: 15px;
+  }
+  .banner b { display: block; font-size: 16px; margin-bottom: 2px; }
+  .banner .btn { margin-top: 10px; width: 100%; }
+
   .card {
     background: var(--card); border: 1px solid var(--line); border-radius: 16px;
     display: grid; grid-template-columns: 1fr 112px; overflow: hidden;
     margin-bottom: 10px; min-height: 128px;
   }
+  .card.watch { grid-template-columns: 1fr; min-height: 0; }
   .card.done { opacity: .6; }
   .info { padding: 12px 12px 10px 14px; min-width: 0; display: flex; flex-direction: column; }
   .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .chip { width: 18px; height: 18px; border-radius: 50%; flex: none; border: 2px solid rgba(0,0,0,.15); }
   .name { font-weight: 700; font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .desc { color: var(--muted); font-size: 14px; margin: 1px 0 6px 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .count { display: flex; align-items: baseline; gap: 6px; margin-left: 26px; }
+  .count { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; margin-left: 26px; }
   .count b { font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
   .count span { color: var(--muted); font-size: 14px; }
   .stats {
@@ -103,7 +126,7 @@
   }
   .stat .k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .stat .v { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .row-tools { display: flex; gap: 6px; margin: 8px 0 0 26px; }
+  .row-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 26px; }
   .tool {
     background: transparent; border: 1px solid var(--line); border-radius: 8px;
     padding: 4px 10px; font-size: 13px; color: var(--muted);
@@ -135,6 +158,16 @@
 
   .total { text-align: center; color: var(--muted); font-size: 14px; margin: 8px 0 0; }
 
+  /* Session / lane pickers */
+  .seg { display: grid; gap: 8px; }
+  .seg.two { grid-template-columns: repeat(2, 1fr); }
+  .seg.eight { grid-template-columns: repeat(4, 1fr); }
+  .seg button {
+    border: 2px solid var(--line); background: var(--bg); border-radius: 12px;
+    padding: 12px 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .seg button.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+
   /* Sheets */
   .sheet-bg {
     position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20;
@@ -147,7 +180,7 @@
   }
   .sheet h2 { margin: 0 0 12px; font-size: 20px; }
   .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .field > label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
   .field input, .field select {
     width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--bg); color: var(--ink); font-size: 17px;
@@ -175,9 +208,15 @@
 <body>
 
 <header>
-  <h1 id="title">Lap Counter</h1>
-  <span class="sync" id="syncDot" hidden title="Scoreboard sync"></span>
-  <button class="hbtn" id="menuBtn" aria-label="Lane settings">Lane ⚙︎</button>
+  <div class="hrow">
+    <h1 id="title">Lap Counter</h1>
+    <span class="sync" id="syncDot" hidden title="Scoreboard sync"></span>
+    <button class="hbtn" id="menuBtn" aria-label="Lane settings">Lane ⚙︎</button>
+  </div>
+  <div class="clockbar" id="clockbar" hidden>
+    <span><b id="clock">0:00</b> <span id="clockLbl">elapsed</span></span>
+    <span class="lt" id="laneTotal"></span>
+  </div>
 </header>
 
 <main id="main"></main>
@@ -186,17 +225,19 @@
 <div class="sheet-bg" id="swimmerSheet">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="swTitle">
     <h2 id="swTitle">Add swimmer</h2>
-    <div class="field">
-      <label for="swName">Name</label>
-      <input id="swName" autocomplete="off" autocapitalize="words" placeholder="e.g. Ava">
+    <div id="swFields">
+      <div class="field">
+        <label for="swName">Name</label>
+        <input id="swName" autocomplete="off" autocapitalize="words" placeholder="e.g. Ava">
+      </div>
+      <div class="field">
+        <label for="swDesc">How to spot them</label>
+        <input id="swDesc" autocomplete="off" placeholder="e.g. purple cap">
+      </div>
+      <p class="hint">Mention a color ("purple cap") and it shows as a dot next to their name.</p>
     </div>
-    <div class="field">
-      <label for="swDesc">How to spot them</label>
-      <input id="swDesc" autocomplete="off" placeholder="e.g. purple cap">
-    </div>
-    <p class="hint">Mention a color ("purple cap") and it shows as a dot next to their name.</p>
     <div id="swExtra"></div>
-    <div class="actions">
+    <div class="actions" id="swButtons">
       <button class="btn" data-close>Cancel</button>
       <button class="btn primary" id="swSave">Save</button>
     </div>
@@ -206,10 +247,14 @@
 <!-- Lane settings -->
 <div class="sheet-bg" id="laneSheet">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="laneTitle">
-    <h2 id="laneTitle">Lane settings</h2>
+    <h2 id="laneTitle">Choose your lane</h2>
     <div class="field">
-      <label for="laneName">Lane</label>
-      <input id="laneName" autocomplete="off" inputmode="text" placeholder="e.g. 3">
+      <label>Session</label>
+      <div class="seg two" id="sessPick"></div>
+    </div>
+    <div class="field">
+      <label>Lane</label>
+      <div class="seg eight" id="lanePick"></div>
     </div>
     <div class="field">
       <label for="poolLen">Pool</label>
@@ -219,19 +264,23 @@
         <option value="50m">50 meters</option>
       </select>
     </div>
+    <div class="field">
+      <label for="myName">Your name (optional)</label>
+      <input id="myName" autocomplete="off" autocapitalize="words" placeholder="Shows on other phones watching this lane">
+    </div>
     <div class="actions">
       <button class="btn primary" id="laneSave">Done</button>
     </div>
-    <div class="actions">
+    <div class="actions" id="exportRow">
       <button class="btn" id="shareBtn">Share results</button>
       <button class="btn" id="csvBtn">Download spreadsheet</button>
     </div>
-    <div class="actions">
+    <div class="actions" id="dangerRow">
       <button class="btn danger" id="resetCounts">Reset all counts</button>
       <button class="btn danger" id="resetAll">Clear lane</button>
     </div>
     <p class="hint">Everything is saved on this phone, so it's safe to lock the screen or refresh the page.</p>
-    <p class="hint" id="scoreHint" hidden>Counts are also sent to the <a id="scoreLink" href="scoreboard.html" target="_blank" style="color:var(--accent)">team scoreboard</a> whenever this phone has signal. If it loses signal, it keeps counting and catches up later.</p>
+    <p class="hint" id="scoreHint" hidden>If another phone picks the same session and lane, it sees the same swimmers but can only watch, so nobody gets counted twice. It can take over counting at any time (say, if your battery dies). Counts also go to the <a id="scoreLink" href="scoreboard.html" target="_blank" style="color:var(--accent)">team scoreboard</a> whenever this phone has signal.</p>
   </div>
 </div>
 
@@ -240,13 +289,15 @@
 <script src="config.js?v=2"></script>
 <script>
 (() => {
-  // ?slot=2 (any short name) keeps a completely separate lane in this browser —
-  // handy for testing several lanes from one computer.
-  const SLOT = (new URLSearchParams(location.search).get('slot') || '').replace(/[^\w-]/g, '').slice(0, 20);
-  // Storage is tied to the event code, so a new event starts every phone with a clean lane
-  // (and test lanes saved on phones never get re-sent to the real event).
-  const EVENT_KEY = String((window.SWIM_CONFIG || {}).event || 'swimathon').replace(/[^\w-]/g, '-');
-  const KEY = 'swimlane-' + EVENT_KEY + (SLOT ? '-' + SLOT : '');
+  const params = new URLSearchParams(location.search);
+  // ?slot=2 (any short name) acts like a separate phone in this browser — handy for testing.
+  const SLOT = (params.get('slot') || '').replace(/[^\w-]/g, '').slice(0, 20);
+  const CFG = window.SWIM_CONFIG || {};
+  const DB = (CFG.databaseURL || '').replace(/\/+$/, '');
+  const EVENT = String(params.get('event') || CFG.event || 'swimathon').replace(/[^\w-]/g, '-').slice(0, 40);
+  const SESSIONS = 2, LANES = 8;
+  // Storage is tied to the event code, so a new event starts every phone clean.
+  const PREFIX = 'swim2-' + EVENT + (SLOT ? '-' + SLOT : '');
   const MIN_GAP_MS = 5000; // ignore a second tap on the same swimmer within 5s
 
   const COLORS = {
@@ -258,62 +309,227 @@
     brown:'#795548', tan:'#d2b48c'
   };
 
-  let state = load();
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const arr = v => Array.isArray(v) ? v.filter(x => x != null) : (v && typeof v === 'object' ? Object.values(v) : []);
+
+  // ---------- This phone ----------
+  // me = { deviceId, name, session, lane, pool }
+  const me = readJSON(PREFIX + '-me') || {};
+  if (!me.deviceId) me.deviceId = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const saveMe = () => writeJSON(PREFIX + '-me', me);
+  saveMe();
+
+  // ---------- The lane this phone has open ----------
+  // state = { pool, updatedAt, role, swimmers:[{id,name,desc,startedAt,finishedAt,taps[],extra[]}] }
+  //   taps  = times of each + tap (2 lengths each)
+  //   extra = times of single lengths (when the clock runs out mid-lap)
+  let laneId = null;        // e.g. "s1-l3"
+  let state = emptyLane();
+  let role = 'counter';     // 'counter' can tap; 'viewer' only watches (another phone is counting)
+  let remote = null;        // latest copy of this lane from the database
   let editingId = null;
 
-  function load() {
-    try {
-      const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && Array.isArray(s.swimmers)) return s;
-    } catch (e) {}
-    return { lane: '', pool: '25yd', swimmers: [] };
+  function emptyLane() { return { pool: me.pool || '25yd', updatedAt: 0, swimmers: [] }; }
+  function normalize(s) {
+    s = s && typeof s === 'object' ? s : emptyLane();
+    s.pool = s.pool || '25yd';
+    s.swimmers = arr(s.swimmers).map(w => ({
+      id: w.id || Math.random().toString(36).slice(2, 9), name: w.name || '?', desc: w.desc || '',
+      startedAt: w.startedAt || null, finishedAt: w.finishedAt || null,
+      taps: arr(w.taps), extra: arr(w.extra)
+    }));
+    return s;
   }
+  const laneKey = () => `${PREFIX}-${laneId}`;
+  const lanePath = () => `${DB}/events/${EVENT}/lanes/${laneId}`;
+  function saveLocal() { state.role = role; writeJSON(laneKey(), state); }
+  // Called after every change this phone makes.
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    state.updatedAt = Date.now();
+    saveLocal();
     scheduleSync();
   }
 
-  // ---------- Scoreboard sync (Firebase Realtime Database REST API) ----------
-  // Each phone writes its whole lane to /events/{event}/lanes/{deviceId} after every change.
-  const CFG = window.SWIM_CONFIG || {};
-  const DB = (CFG.databaseURL || '').replace(/\/+$/, '');
-  const EVENT = String(CFG.event || 'swimathon').replace(/[^\w-]/g, '-');
-  if (!state.deviceId) {
-    state.deviceId = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  // ---------- Joining a lane ----------
+  async function join(session, lane) {
+    const id = `s${session}-l${lane}`;
+    if (laneId && laneId !== id) leave();
+    me.session = session; me.lane = lane; saveMe();
+    laneId = id;
+    const cached = readJSON(laneKey());
+    state = normalize(cached);
+    role = (cached && cached.role) || 'counter';
+    remote = undefined;
+    render();
+    if (!DB) return;
+    setSync('pending', 'Connecting');
+    try {
+      const r = await fetch(lanePath() + '.json');
+      if (!r.ok) throw new Error(r.status);
+      const rec = await r.json();
+      if (laneId !== id) return;
+      remote = rec;
+      settleRole(true);
+    } catch (e) {
+      setSync('err', 'Offline');
+      if (role === 'counter') scheduleSync(5000);
+    }
+    openStream(id);
   }
+
+  // Leaving a lane: send the latest counts and free the lane for another phone to count.
+  function leave() {
+    closeStream();
+    if (!DB || !laneId || role !== 'counter') return;
+    const body = buildBody(); body.counter = null; body.counterName = null;
+    fetch(lanePath() + '.json', { method: 'PUT', body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  }
+
+  // Decide whether this phone counts or watches, based on who holds the lane in the database.
+  function settleRole(initial) {
+    const r = remote;
+    const otherCounter = r && r.counter && r.counter !== me.deviceId;
+    if (otherCounter) {
+      if (role === 'counter' && !initial) {
+        toast(`${r.counterName || 'Another phone'} took over counting this lane`);
+        buzz([40, 80, 40]);
+      }
+      role = 'viewer';
+      adoptRemote();
+      setSync('ok', 'Watching');
+      render();
+      return;
+    }
+    if (initial) {
+      // Nobody else is counting, so this phone counts. Keep whichever copy is newer.
+      if (r && (r.updatedAt || 0) > (state.updatedAt || 0)) adoptRemote();
+      role = 'counter';
+      saveLocal();
+      scheduleSync(0);
+      render();
+    } else if (role === 'viewer') {
+      adoptRemote();
+      render();
+    }
+  }
+  function adoptRemote() {
+    const keepRole = role;
+    state = normalize(remote ? JSON.parse(JSON.stringify(remote)) : null);
+    state.updatedAt = (remote && remote.updatedAt) || 0;
+    role = keepRole;
+    saveLocal();
+  }
+
+  async function takeOver() {
+    const who = remote && remote.counter && remote.counter !== me.deviceId ? (remote.counterName || 'the other phone') : null;
+    if (who && !confirm(`Take over counting from ${who}?\n\nOnly one phone can count a lane at a time — theirs will switch to watching.`)) return;
+    try {
+      const r = await fetch(lanePath() + '.json', { method: 'PATCH', body: JSON.stringify({
+        session: String(me.session), lane: String(me.lane), updatedAt: Date.now(),
+        counter: me.deviceId, counterName: me.name || null, counterAt: Date.now()
+      }) });
+      if (!r.ok) throw new Error(r.status);
+      role = 'counter';
+      saveLocal();
+      setSync('ok', 'Live');
+      toast(`You're counting Lane ${me.lane} now`);
+      buzz(30);
+      render();
+    } catch (e) {
+      toast('No signal — try again in a moment');
+    }
+  }
+
+  // ---------- Live updates for this lane ----------
+  let stream = null, streamUp = false;
+  function closeStream() { if (stream) { stream.close(); stream = null; } streamUp = false; }
+  function openStream(id) {
+    closeStream();
+    if (!DB || laneId !== id) return;
+    const es = new EventSource(lanePath() + '.json');
+    stream = es;
+    const handle = merge => e => {
+      if (laneId !== id || stream !== es) return;
+      const msg = JSON.parse(e.data);
+      remote = merge
+        ? Object.entries(msg.data || {}).reduce((root, [k, v]) => applyAt(root, msg.path.replace(/\/$/, '') + '/' + k, v), remote)
+        : applyAt(remote, msg.path, msg.data);
+      streamUp = true;
+      if (role === 'viewer') setSync('ok', 'Watching');
+      settleRole(false);
+    };
+    es.addEventListener('put', handle(false));
+    es.addEventListener('patch', handle(true));
+    es.onerror = () => { streamUp = false; if (role === 'viewer') setSync('err', 'Offline'); };
+    es.addEventListener('cancel', () => { es.close(); setTimeout(() => openStream(id), 5000); });
+  }
+  function applyAt(root, path, data) {
+    const parts = path.split('/').filter(Boolean);
+    if (!parts.length) return data;
+    root = root && typeof root === 'object' ? root : {};
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (typeof node[parts[i]] !== 'object' || node[parts[i]] === null) node[parts[i]] = {};
+      node = node[parts[i]];
+    }
+    const k = parts[parts.length - 1];
+    if (data === null) delete node[k]; else node[k] = data;
+    return root;
+  }
+
+  // ---------- Sending this lane to the database ----------
   let syncTimer = null, syncing = false, syncAgain = false;
   function setSync(cls, label) {
     const el = $('syncDot');
     el.hidden = false; el.className = 'sync ' + cls; el.textContent = label;
   }
   function scheduleSync(delay = 400) {
-    if (!DB) return;
+    if (!DB || !laneId || role !== 'counter') return;
     setSync('pending', 'Sending');
     clearTimeout(syncTimer);
     syncTimer = setTimeout(pushSync, delay);
   }
-  async function pushSync() {
-    if (syncing) { syncAgain = true; return; }
-    syncing = true;
+  function buildBody() {
     const p = pool();
-    const body = {
-      lane: state.lane || '?', pool: state.pool, unit: p.unit, updatedAt: Date.now(),
+    return {
+      session: String(me.session), lane: String(me.lane), pool: state.pool, unit: p.unit,
+      updatedAt: state.updatedAt || Date.now(), counter: me.deviceId, counterName: me.name || null,
       swimmers: state.swimmers.map(sw => {
         const st = stats(sw);
         return {
-          name: sw.name.slice(0, 60), desc: (sw.desc || '').slice(0, 80),
+          id: sw.id, name: sw.name.slice(0, 60), desc: (sw.desc || '').slice(0, 80),
+          startedAt: sw.startedAt || null, finishedAt: sw.finishedAt || null,
+          taps: sw.taps, extra: sw.extra,
           lengths: st.lengths, dist: st.dist,
           avgMs: st.avg == null ? null : Math.round(st.avg),
           lastMs: st.last == null ? null : Math.round(st.last),
-          startedAt: sw.startedAt || null, finishedAt: sw.finishedAt || null, lastTap: st.n ? sw.taps[st.n - 1] : null
+          lastTap: st.lastMark || null
         };
       })
     };
+  }
+  async function pushSync() {
+    if (role !== 'counter' || !laneId) return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    const id = laneId;
     try {
-      // No swimmers → remove this phone's entry rather than storing an empty lane.
-      const r = await fetch(`${DB}/events/${EVENT}/lanes/${state.deviceId}.json`,
-        state.swimmers.length ? { method: 'PUT', body: JSON.stringify(body) } : { method: 'DELETE' });
+      // Check nobody took this lane over while we were offline, so we never overwrite their counts.
+      const c = await fetch(lanePath() + '/counter.json');
+      if (!c.ok) throw new Error(c.status);
+      const holder = await c.json();
+      if (laneId !== id) return;
+      if (holder && holder !== me.deviceId) {
+        const r = await fetch(lanePath() + '.json');
+        if (r.ok) remote = await r.json();
+        toast(`${(remote && remote.counterName) || 'Another phone'} took over this lane while you were offline. This phone is watching now.`);
+        settleRole(false);
+        return;
+      }
+      const r = await fetch(lanePath() + '.json', { method: 'PUT', body: JSON.stringify(buildBody()) });
       if (!r.ok) throw new Error(r.status);
       setSync('ok', 'Live');
     } catch (e) {
@@ -327,14 +543,14 @@
   }
   window.addEventListener('online', () => scheduleSync(0));
 
-  const $ = id => document.getElementById(id);
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
+  // ---------- Numbers ----------
   function pool() {
     const m = /^(\d+)(yd|m)$/.exec(state.pool) || [0, 25, 'yd'];
     return { len: +m[1], unit: m[2] };
   }
-  const splitLabel = () => { const p = pool(); return `${p.len * 2}${p.unit === 'yd' ? 'yd' : 'm'}`; };
+  const splitLabel = () => { const p = pool(); return `${p.len * 2}${p.unit}`; };
+  const miles = (dist, unit) => dist / (unit === 'm' ? 1609.344 : 1760);
+  const fmtMi = (dist, unit) => `${miles(dist, unit).toFixed(2)} mi`;
 
   function fmt(ms) {
     if (ms == null || !isFinite(ms)) return '–';
@@ -359,84 +575,133 @@
   }
 
   function stats(sw) {
-    const n = sw.taps.length;
-    const lengths = n * 2;
+    const n = sw.taps.length, x = sw.extra.length;
+    const lengths = n * 2 + x;
     const dist = lengths * pool().len;
     let last = null, avg = null;
-    if (n >= 1) {
+    if (n >= 1) { // splits are for full laps (2 lengths) only
       const prev = n >= 2 ? sw.taps[n - 2] : sw.startedAt;
       last = sw.taps[n - 1] - prev;
       avg = (sw.taps[n - 1] - sw.startedAt) / n;
     }
-    const lastMark = n ? sw.taps[n - 1] : sw.startedAt;
-    return { n, lengths, dist, last, avg, lastMark };
+    const lastMark = Math.max(n ? sw.taps[n - 1] : 0, x ? sw.extra[x - 1] : 0) || sw.startedAt;
+    return { n, x, lengths, dist, last, avg, lastMark };
+  }
+  const laneDist = () => state.swimmers.reduce((a, s) => a + stats(s).dist, 0);
+
+  // Lane clock: from the first swimmer's start until now (or until the last swimmer finished).
+  function laneClock() {
+    const starts = state.swimmers.map(s => s.startedAt).filter(Boolean);
+    if (!starts.length) return null;
+    const start = Math.min(...starts);
+    const allDone = state.swimmers.every(s => !s.startedAt || s.finishedAt);
+    const end = allDone ? Math.max(...state.swimmers.map(s => s.finishedAt || 0)) : Date.now();
+    return { ms: end - start, done: allDone };
+  }
+  function renderClock() {
+    const bar = $('clockbar');
+    if (!laneId || !state.swimmers.length) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const c = laneClock(), p = pool(), d = laneDist();
+    $('clock').textContent = c ? fmtClock(c.ms) : '0:00';
+    $('clockLbl').textContent = !c ? 'starts with the first Start' : c.done ? 'total time' : 'elapsed';
+    $('laneTotal').innerHTML = `Lane <b>${d.toLocaleString()} ${p.unit}</b> · ${fmtMi(d, p.unit)}`;
   }
 
   // ---------- Rendering ----------
   function render() {
     const p = pool();
-    $('title').innerHTML = state.lane
-      ? `Lane ${esc(state.lane)}<small>${p.len}${p.unit} pool</small>`
-      : `Lap Counter<small>${p.len}${p.unit} pool</small>`;
-
+    $('title').innerHTML = laneId
+      ? `Lane ${me.lane}<small>Session ${me.session} · ${p.len}${p.unit}</small>`
+      : `Lap Counter`;
+    renderClock();
     const main = $('main');
-    if (!state.swimmers.length) {
+    const canCount = role === 'counter';
+
+    if (!laneId) {
       main.innerHTML = `
         <div class="empty">
           <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
-          <p><b>Set up your lane</b><br>Add each swimmer you're counting. Tap <b>+</b> every time they touch the wall at your end — that's 2 lengths (${splitLabel()}).</p>
+          <p><b>Pick your session and lane</b><br>Then add the swimmers you're counting.</p>
           <div class="actions" style="max-width:340px;margin:0 auto">
-            <button class="btn primary" id="addFirst">Add a swimmer</button>
+            <button class="btn primary" id="pickFirst">Choose lane</button>
           </div>
         </div>`;
-      $('addFirst').onclick = () => openSwimmer(null);
-      if (!state.lane) openLane();
+      $('pickFirst').onclick = openLane;
+      return;
+    }
+
+    let banner = '';
+    if (!canCount) {
+      const who = remote && remote.counter ? (remote.counterName ? esc(remote.counterName) + '’s phone' : 'Another phone') : null;
+      const upd = remote && remote.updatedAt ? ` Last update ${ago(Date.now() - remote.updatedAt)}.` : '';
+      banner = `<div class="banner">${who
+        ? `<b>Watching only</b>${who} is counting Session ${me.session}, Lane ${me.lane}. You'll see their counts here live.${upd}`
+        : `<b>No phone is counting this lane</b>Tap below to count it on this phone.${upd}`}
+        <button class="btn primary" id="takeOver">${who ? 'Take over counting' : 'Count this lane'}</button></div>`;
+    }
+
+    if (!state.swimmers.length) {
+      main.innerHTML = banner + `
+        <div class="empty">
+          <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
+          ${canCount ? `<p><b>Session ${me.session} · Lane ${me.lane}</b><br>Add each swimmer you're counting. Tap <b>+</b> every time they touch the wall at your end — that's 2 lengths (${splitLabel()}).</p>
+          <div class="actions" style="max-width:340px;margin:0 auto">
+            <button class="btn primary" id="addFirst">Add a swimmer</button>
+          </div>` : `<p>No swimmers in this lane yet.</p>`}
+        </div>`;
+      if ($('addFirst')) $('addFirst').onclick = () => openSwimmer(null);
+      if ($('takeOver')) $('takeOver').onclick = takeOver;
       return;
     }
 
     const notStarted = state.swimmers.some(s => !s.startedAt);
-    const totalDist = state.swimmers.reduce((a, s) => a + s.taps.length * 2 * p.len, 0);
-    const sl = splitLabel();
+    const sl = splitLabel(), slNum = sl.replace(/[a-z]+$/, '');
 
-    main.innerHTML = state.swimmers.map(sw => {
+    main.innerHTML = banner + state.swimmers.map(sw => {
       const st = stats(sw);
       const c = colorFor(sw.desc);
-      let btn;
-      if (!sw.startedAt) btn = `<button class="big start" data-act="start" data-id="${sw.id}"><span class="plus">Start</span><span class="lbl">clock</span></button>`;
-      else if (sw.finishedAt) btn = `<button class="big finished" data-act="edit" data-id="${sw.id}"><span class="plus">Done</span><span class="lbl">${fmtClock(sw.finishedAt - sw.startedAt)}</span></button>`;
-      else btn = `<button class="big" data-act="tap" data-id="${sw.id}" aria-label="Add 2 lengths for ${esc(sw.name)}"><span class="plus">+</span><span class="lbl">2 lengths</span></button>`;
+      const active = sw.startedAt && !sw.finishedAt;
+      let btn = '';
+      if (canCount) {
+        if (!sw.startedAt) btn = `<button class="big start" data-act="start" data-id="${sw.id}"><span class="plus">Start</span><span class="lbl">clock</span></button>`;
+        else if (sw.finishedAt) btn = `<button class="big finished" data-act="edit" data-id="${sw.id}"><span class="plus">Done</span><span class="lbl">${fmtClock(sw.finishedAt - sw.startedAt)}</span></button>`;
+        else btn = `<button class="big" data-act="tap" data-id="${sw.id}" aria-label="Add 2 lengths for ${esc(sw.name)}"><span class="plus">+</span><span class="lbl">2 lengths</span></button>`;
+      }
+      const tools = canCount
+        ? `${active ? `<button class="tool" data-act="undo" data-id="${sw.id}">↶ Undo</button>
+             <button class="tool" data-act="single" data-id="${sw.id}">+1 length</button>` : ''}
+           <button class="tool" data-act="edit" data-id="${sw.id}">Edit</button>`
+        : `<button class="tool" data-act="edit" data-id="${sw.id}">Splits</button>`;
 
       return `
-      <div class="card ${sw.finishedAt ? 'done' : ''}">
+      <div class="card ${sw.finishedAt ? 'done' : ''} ${canCount ? '' : 'watch'}">
         <div class="info">
           <div class="who">
             <span class="chip" style="background:${c || 'transparent'};${c ? '' : 'border-style:dashed'}"></span>
             <span class="name">${esc(sw.name)}</span>
           </div>
-          <div class="desc">${esc(sw.desc || ' ')}</div>
-          <div class="count"><b>${st.lengths}</b><span>lengths · ${st.dist} ${p.unit}</span></div>
+          <div class="desc">${esc(sw.desc || ' ')}</div>
+          <div class="count"><b>${st.lengths}</b><span>length${st.lengths === 1 ? '' : 's'} · ${st.dist.toLocaleString()} ${p.unit} · ${fmtMi(st.dist, p.unit)}</span></div>
           <div class="stats">
-            <div class="stat"><div class="k">Last ${sl.replace(/[a-z]+$/, "")}</div><div class="v">${fmt(st.last)}</div></div>
-            <div class="stat"><div class="k">Avg ${sl.replace(/[a-z]+$/, "")}</div><div class="v">${fmt(st.avg)}</div></div>
+            <div class="stat"><div class="k">Last ${slNum}</div><div class="v">${fmt(st.last)}</div></div>
+            <div class="stat"><div class="k">Avg ${slNum}</div><div class="v">${fmt(st.avg)}</div></div>
             <div class="stat"><div class="k">${sw.finishedAt ? 'Total' : 'Since'}</div><div class="v" data-since="${sw.id}">${
               sw.finishedAt ? fmtClock(sw.finishedAt - sw.startedAt) : (sw.startedAt ? fmtClock(Date.now() - st.lastMark) : '–')
             }</div></div>
           </div>
-          <div class="row-tools">
-            ${sw.startedAt && !sw.finishedAt ? `<button class="tool" data-act="undo" data-id="${sw.id}">↶ Undo</button>` : ''}
-            <button class="tool" data-act="edit" data-id="${sw.id}">Edit</button>
-          </div>
+          <div class="row-tools">${tools}</div>
         </div>
         ${btn}
       </div>`;
-    }).join('') + `
+    }).join('') + (canCount ? `
       <div class="actions">
         <button class="btn" id="addBtn">+ Add swimmer</button>
         ${notStarted && state.swimmers.length > 1 ? `<button class="btn go" id="startAll">Start all</button>` : ''}
-      </div>
-      <p class="total">Lane total: <b>${totalDist.toLocaleString()} ${p.unit}</b></p>`;
+      </div>` : '');
 
-    $('addBtn').onclick = () => openSwimmer(null);
+    if ($('takeOver')) $('takeOver').onclick = takeOver;
+    if ($('addBtn')) $('addBtn').onclick = () => openSwimmer(null);
     const sa = $('startAll');
     if (sa) sa.onclick = () => {
       const now = Date.now();
@@ -444,9 +709,11 @@
       save(); buzz(30); render();
     };
   }
+  const ago = ms => { const s = Math.round(ms / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} hr ago`; };
 
-  // Tick the "since last" timers once a second without re-rendering everything.
+  // Tick the clocks once a second without re-rendering everything.
   setInterval(() => {
+    renderClock();
     for (const sw of state.swimmers) {
       if (!sw.startedAt || sw.finishedAt) continue;
       const el = document.querySelector(`[data-since="${sw.id}"]`);
@@ -461,14 +728,15 @@
     const sw = state.swimmers.find(s => s.id === b.dataset.id);
     if (!sw) return;
     keepAwake();
+    if (b.dataset.act === 'edit') { openSwimmer(sw.id); return; }
+    if (role !== 'counter') return;
     switch (b.dataset.act) {
       case 'start':
         sw.startedAt = Date.now(); save(); buzz(30); render();
         break;
       case 'tap': {
         const now = Date.now();
-        const lastMark = stats(sw).lastMark;
-        if (now - lastMark < MIN_GAP_MS) {
+        if (now - stats(sw).lastMark < MIN_GAP_MS) {
           toast(`Ignored a double-tap for ${sw.name}`, 'Count it anyway', () => addTap(sw, now));
           buzz([20, 60, 20]);
           return;
@@ -476,8 +744,18 @@
         addTap(sw, now);
         break;
       }
-      case 'undo':
-        if (sw.taps.length) {
+      case 'single':
+        sw.extra.push(Date.now());
+        save(); buzz(25); render();
+        toast(`Added 1 length for ${sw.name}`, 'Undo', () => { sw.extra.pop(); save(); render(); });
+        break;
+      case 'undo': {
+        const lastTap = sw.taps.length ? sw.taps[sw.taps.length - 1] : 0;
+        const lastSingle = sw.extra.length ? sw.extra[sw.extra.length - 1] : 0;
+        if (lastSingle && lastSingle >= lastTap) {
+          sw.extra.pop();
+          toast(`Removed 1 length for ${sw.name}`);
+        } else if (lastTap) {
           sw.taps.pop();
           toast(`Removed last 2 lengths for ${sw.name}`);
         } else {
@@ -486,9 +764,7 @@
         }
         save(); render();
         break;
-      case 'edit':
-        openSwimmer(sw.id);
-        break;
+      }
     }
   });
 
@@ -501,9 +777,12 @@
 
   // ---------- Swimmer sheet ----------
   function openSwimmer(id) {
+    const canCount = role === 'counter';
     editingId = id;
     const sw = id ? state.swimmers.find(s => s.id === id) : null;
-    $('swTitle').textContent = sw ? 'Edit swimmer' : 'Add swimmer';
+    $('swTitle').textContent = !canCount && sw ? sw.name : sw ? 'Edit swimmer' : 'Add swimmer';
+    $('swFields').hidden = !canCount;
+    $('swSave').hidden = !canCount;
     $('swName').value = sw ? sw.name : '';
     $('swDesc').value = sw ? sw.desc : '';
     const extra = $('swExtra');
@@ -518,19 +797,22 @@
         }).join('');
         splitsHtml = `<div class="field"><label>${sl} splits</label><ol class="splits">${items}</ol></div>`;
       }
+      const singles = st.x ? `<p class="hint">Plus ${st.x} single length${st.x === 1 ? '' : 's'}.</p>` : '';
       extra.innerHTML = `
-        ${splitsHtml}
-        <div class="actions">
+        ${splitsHtml}${singles}
+        ${!st.n && !st.x && !canCount ? '<p class="hint">No laps yet.</p>' : ''}
+        ${canCount ? `<div class="actions">
           ${sw.startedAt && !sw.finishedAt ? `<button class="btn" id="swFinish">Finished swimming</button>` : ''}
           ${sw.finishedAt ? `<button class="btn" id="swResume">Resume counting</button>` : ''}
           <button class="btn danger" id="swRemove">Remove swimmer</button>
-        </div>`;
+        </div>` : ''}`;
       const f = $('swFinish');
       if (f) f.onclick = () => { sw.finishedAt = stats(sw).lastMark; save(); closeSheets(); render(); };
       const r = $('swResume');
       if (r) r.onclick = () => { sw.finishedAt = null; save(); closeSheets(); render(); };
-      $('swRemove').onclick = () => {
-        if (st.n && !confirm(`Remove ${sw.name}? Their ${st.lengths} lengths will be lost.`)) return;
+      const rm = $('swRemove');
+      if (rm) rm.onclick = () => {
+        if (st.lengths && !confirm(`Remove ${sw.name}? Their ${st.lengths} lengths will be lost.`)) return;
         state.swimmers = state.swimmers.filter(s => s.id !== sw.id);
         save(); closeSheets(); render();
       };
@@ -538,10 +820,11 @@
       extra.innerHTML = '';
     }
     $('swimmerSheet').classList.add('open');
-    setTimeout(() => $('swName').focus(), 50);
+    if (canCount) setTimeout(() => $('swName').focus(), 50);
   }
 
   $('swSave').onclick = () => {
+    if (role !== 'counter') return;
     const name = $('swName').value.trim();
     const desc = $('swDesc').value.trim();
     if (!name) { $('swName').focus(); return; }
@@ -549,7 +832,7 @@
       const sw = state.swimmers.find(s => s.id === editingId);
       if (sw) { sw.name = name; sw.desc = desc; }
     } else {
-      state.swimmers.push({ id: Math.random().toString(36).slice(2, 9), name, desc, startedAt: null, finishedAt: null, taps: [] });
+      state.swimmers.push({ id: Math.random().toString(36).slice(2, 9), name, desc, startedAt: null, finishedAt: null, taps: [], extra: [] });
     }
     save(); closeSheets(); render();
   };
@@ -558,64 +841,72 @@
   }));
 
   // ---------- Lane sheet ----------
+  let pick = { session: null, lane: null };
+  function drawPickers() {
+    $('sessPick').innerHTML = Array.from({ length: SESSIONS }, (_, i) =>
+      `<button data-s="${i + 1}" class="${pick.session === i + 1 ? 'on' : ''}">${i + 1}</button>`).join('');
+    $('lanePick').innerHTML = Array.from({ length: LANES }, (_, i) =>
+      `<button data-l="${i + 1}" class="${pick.lane === i + 1 ? 'on' : ''}">${i + 1}</button>`).join('');
+    $('laneSave').disabled = !(pick.session && pick.lane);
+    $('laneSave').textContent = pick.session && pick.lane ? `Done — Session ${pick.session}, Lane ${pick.lane}` : 'Pick a session and lane';
+  }
+  $('sessPick').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { pick.session = +b.dataset.s; drawPickers(); } };
+  $('lanePick').onclick = e => { const b = e.target.closest('[data-l]'); if (b) { pick.lane = +b.dataset.l; drawPickers(); } };
+
   function openLane() {
-    $('laneName').value = state.lane;
+    pick = { session: me.session || null, lane: me.lane || null };
+    drawPickers();
     $('poolLen').value = state.pool;
+    $('poolLen').disabled = role !== 'counter';
+    $('myName').value = me.name || '';
+    $('laneTitle').textContent = laneId ? 'Lane settings' : 'Choose your lane';
+    $('exportRow').hidden = !laneId || !state.swimmers.length;
+    $('dangerRow').hidden = !laneId || role !== 'counter' || !state.swimmers.length;
     $('scoreHint').hidden = !DB;
     $('laneSheet').classList.add('open');
   }
   $('menuBtn').onclick = openLane;
   $('laneSave').onclick = () => {
-    const before = state.lane;
-    state.lane = $('laneName').value.trim().replace(/^lane\s*/i, '').slice(0, 20); // "Lane 3" → "3"
-    state.pool = $('poolLen').value;
-    save(); closeSheets(); render();
-    if (state.lane && state.lane !== before) checkLaneShared(state.lane);
+    if (!(pick.session && pick.lane)) return;
+    const newName = $('myName').value.trim().slice(0, 30);
+    const nameChanged = newName !== (me.name || '');
+    me.name = newName;
+    if (role === 'counter') me.pool = $('poolLen').value;
+    saveMe();
+    const sameLane = laneId === `s${pick.session}-l${pick.lane}`;
+    closeSheets();
+    if (!sameLane) {
+      join(pick.session, pick.lane);
+      return;
+    }
+    if (role === 'counter' && (state.pool !== $('poolLen').value || nameChanged)) {
+      state.pool = $('poolLen').value;
+      save();
+    }
+    render();
   };
-
-  // Heads-up if another phone is already counting this lane number. That's allowed (two parents can
-  // split a busy lane — the scoreboard combines them), but they must not both add the same swimmer.
-  async function checkLaneShared(lane) {
-    if (!DB) return;
-    const norm = v => String(v ?? '').trim().replace(/^lane\s*/i, '').toLowerCase();
-    try {
-      const r = await fetch(`${DB}/events/${EVENT}/lanes.json`);
-      if (!r.ok) return;
-      const all = (await r.json()) || {};
-      const now = Date.now();
-      const others = Object.entries(all).filter(([id, l]) =>
-        id !== state.deviceId && l && norm(l.lane) === norm(lane) &&
-        now - (l.updatedAt || 0) < 12 * 3600 * 1000 && l.swimmers && Object.keys(l.swimmers).length);
-      if (!others.length) return;
-      const names = others.flatMap(([, l]) => Object.values(l.swimmers).map(s => s.name));
-      alert(`Heads up: another phone is already counting Lane ${lane}` +
-        (names.length ? ` (${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''})` : '') +
-        `.\n\nThat's fine if you're splitting this lane's swimmers — the scoreboard adds you together. ` +
-        `Just don't add a swimmer the other phone is already counting.\n\nWrong lane? Tap Lane ⚙︎ to change it.`);
-    } catch (e) {}
-  }
-  $('laneName').addEventListener('keydown', e => { if (e.key === 'Enter') $('laneSave').click(); });
 
   $('resetCounts').onclick = () => {
     if (!confirm('Reset every swimmer\'s lengths and clock? Names stay. This can\'t be undone.')) return;
-    state.swimmers.forEach(s => { s.taps = []; s.startedAt = null; s.finishedAt = null; });
+    state.swimmers.forEach(s => { s.taps = []; s.extra = []; s.startedAt = null; s.finishedAt = null; });
     save(); closeSheets(); render();
   };
   $('resetAll').onclick = () => {
-    if (!confirm('Remove all swimmers and counts from this lane? This can\'t be undone.')) return;
+    if (!confirm(`Remove all swimmers and counts from Session ${me.session}, Lane ${me.lane}? This can't be undone.`)) return;
     state.swimmers = [];
     save(); closeSheets(); render();
   };
 
+  const laneName = () => `Session ${me.session} Lane ${me.lane}`;
   $('shareBtn').onclick = async () => {
     const p = pool(), sl = splitLabel();
-    const lines = [`Winter Swim Challenge — ${state.lane ? 'Lane ' + state.lane : 'Lap count'} (${p.len}${p.unit} pool)`];
+    const lines = [`Winter Swim Challenge — ${laneName()} (${p.len}${p.unit} pool)`];
     for (const sw of state.swimmers) {
       const st = stats(sw);
-      lines.push(`${sw.name}${sw.desc ? ' (' + sw.desc + ')' : ''}: ${st.lengths} lengths = ${st.dist} ${p.unit}${st.avg ? `, avg ${sl} ${fmt(st.avg)}` : ''}`);
+      lines.push(`${sw.name}${sw.desc ? ' (' + sw.desc + ')' : ''}: ${st.lengths} lengths = ${st.dist} ${p.unit} (${fmtMi(st.dist, p.unit)})${st.avg ? `, avg ${sl} ${fmt(st.avg)}` : ''}`);
     }
-    const total = state.swimmers.reduce((a, s) => a + s.taps.length * 2 * p.len, 0);
-    lines.push(`Lane total: ${total} ${p.unit}`);
+    const total = laneDist();
+    lines.push(`Lane total: ${total.toLocaleString()} ${p.unit} (${fmtMi(total, p.unit)})`);
     const text = lines.join('\n');
     try {
       if (navigator.share) { await navigator.share({ text }); return; }
@@ -630,7 +921,7 @@
     const sec = ms => ms == null ? '' : (Math.round(ms / 100) / 10).toFixed(1);
     const clock = t => t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
     const maxSplits = Math.max(0, ...state.swimmers.map(s => s.taps.length));
-    const header = ['Lane', 'Swimmer', 'Description', 'Lengths', `Distance (${p.unit})`, 'Start time',
+    const header = ['Session', 'Lane', 'Swimmer', 'Description', 'Lengths', 'Single lengths', `Distance (${p.unit})`, 'Miles', 'Start time',
       'Total time (sec)', `Avg ${sl} (sec)`, `Avg ${sl}`, `Fastest ${sl} (sec)`, `Slowest ${sl} (sec)`];
     for (let i = 1; i <= maxSplits; i++) header.push(`${sl} split ${i} (sec)`);
     const rows = [header];
@@ -638,19 +929,19 @@
       const st = stats(sw);
       const splits = sw.taps.map((t, i) => t - (i ? sw.taps[i - 1] : sw.startedAt));
       rows.push([
-        state.lane, sw.name, sw.desc, st.lengths, st.dist, clock(sw.startedAt),
-        st.n ? sec(st.lastMark - sw.startedAt) : '', sec(st.avg), st.avg == null ? '' : fmt(st.avg),
+        me.session, me.lane, sw.name, sw.desc, st.lengths, st.x, st.dist, miles(st.dist, p.unit).toFixed(2), clock(sw.startedAt),
+        st.lengths ? sec(st.lastMark - sw.startedAt) : '', sec(st.avg), st.avg == null ? '' : fmt(st.avg),
         splits.length ? sec(Math.min(...splits)) : '', splits.length ? sec(Math.max(...splits)) : '',
         ...splits.map(sec)
       ]);
     }
-    const total = state.swimmers.reduce((a, s) => a + s.taps.length * 2 * p.len, 0);
+    const total = laneDist();
     rows.push([]);
-    rows.push([state.lane, 'Lane total', '', state.swimmers.reduce((a, s) => a + s.taps.length * 2, 0), total]);
+    rows.push([me.session, me.lane, 'Lane total', '', state.swimmers.reduce((a, s) => a + stats(s).lengths, 0), '', total, miles(total, p.unit).toFixed(2)]);
     const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const csv = '﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n');
     const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const name = `winter-swim-challenge-${state.lane ? 'lane-' + state.lane.replace(/[^\w-]+/g, '') : 'results'}-${ymd}.csv`;
+    const name = `winter-swim-challenge-session-${me.session}-lane-${me.lane}-${ymd}.csv`;
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = name;
@@ -673,7 +964,7 @@
     if (actionLabel) t.querySelector('button').onclick = () => { t.classList.remove('show'); action(); };
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), actionLabel ? 4500 : 2200);
+    toastTimer = setTimeout(() => t.classList.remove('show'), actionLabel ? 4500 : 3000);
   }
 
   // ---------- Phone niceties ----------
@@ -688,11 +979,14 @@
     } catch (e) {}
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { keepAwake(); render(); }
+    if (document.visibilityState === 'visible') {
+      keepAwake(); render();
+      if (laneId && !streamUp) openStream(laneId);
+    }
   });
 
-  render();
-  scheduleSync(0);
+  if (me.session && me.lane) join(me.session, me.lane);
+  else { render(); openLane(); }
 })();
 </script>
 </body>
