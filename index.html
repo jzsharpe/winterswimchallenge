@@ -289,7 +289,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="config.js?v=2"></script>
+<script src="config.js?v=3"></script>
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
@@ -336,6 +336,7 @@
   let state = emptyLane();
   let remote;               // latest copy of this lane from the database (undefined until loaded)
   let editingId = null;
+  let legacy = [];          // swimmers saved by the first version of the app (read-only, totals only)
   const isMine = sw => sw.counter === me.deviceId;
 
   function emptyLane() { return { pool: me.pool || '25yd', swimmers: [], removed: [] }; }
@@ -373,12 +374,40 @@
     laneId = `s${session}-l${lane}`;
     state = normalize(readJSON(laneKey()));
     remote = undefined;
+    legacy = [];
     render();
     if (!DB) return;
     setSync('pending', 'Connecting');
     openStream(laneId);
     scheduleSync(0);
+    loadLegacy(laneId, session, lane);
   }
+
+  // The first version of the app (2026 event) saved one record per phone, with the lane typed by hand
+  // ("3", or "3b" for the second session) and only totals — no individual taps. Show those swimmers,
+  // read-only, under the session and lane they belong to.
+  async function loadLegacy(id, session, lane) {
+    try {
+      const r = await fetch(`${DB}/events/${EVENT}/lanes.json`);
+      if (!r.ok) return;
+      const all = (await r.json()) || {};
+      if (laneId !== id) return;
+      const ovr = CFG.laneOverrides || {};
+      const found = [];
+      for (const [pid, rec] of Object.entries(all)) {
+        if (!rec || rec.session) continue;
+        for (const s of arr(rec.swimmers)) {
+          const label = String((ovr[pid] || {})[s.name] || rec.lane || '').trim().replace(/^lane\s*/i, '');
+          const m = /^(\d+)\s*(b?)$/i.exec(label);
+          if (m && +m[1] === +lane && (m[2] ? 2 : 1) === +session) found.push({ ...s, unit: rec.unit || 'yd' });
+        }
+      }
+      legacy = found;
+      render();
+    } catch (e) {}
+  }
+  const legacyDist = () => legacy.reduce((a, s) => a + (s.dist || 0), 0);
+  const legacyEnd = s => s.finishedAt || s.lastTap || s.startedAt || 0;
 
   // Combine the database copy with this phone's copy.
   // Other phones' swimmers come from the database; this phone's own swimmers are kept as they are here
@@ -608,18 +637,18 @@
 
   // Lane clock: from the first swimmer's start until now (or until the last swimmer finished).
   function laneClock() {
-    const starts = state.swimmers.map(s => s.startedAt).filter(Boolean);
+    const starts = [...state.swimmers, ...legacy].map(s => s.startedAt).filter(Boolean);
     if (!starts.length) return null;
     const start = Math.min(...starts);
     const allDone = state.swimmers.every(s => !s.startedAt || s.finishedAt);
-    const end = allDone ? Math.max(...state.swimmers.map(s => s.finishedAt || 0)) : Date.now();
+    const end = allDone ? Math.max(...state.swimmers.map(s => s.finishedAt || 0), ...legacy.map(legacyEnd)) : Date.now();
     return { ms: end - start, done: allDone };
   }
   function renderClock() {
     const bar = $('clockbar');
-    if (!laneId || !state.swimmers.length) { bar.hidden = true; return; }
+    if (!laneId || (!state.swimmers.length && !legacy.length)) { bar.hidden = true; return; }
     bar.hidden = false;
-    const c = laneClock(), p = pool(), d = distOf(state.swimmers);
+    const c = laneClock(), p = pool(), d = distOf(state.swimmers) + legacyDist();
     $('clock').textContent = c ? fmtClock(c.ms) : '0:00';
     $('clockLbl').textContent = !c ? 'starts with the first Start' : c.done ? 'total time' : 'elapsed';
     $('laneTotal').innerHTML = `Lane <b>${d.toLocaleString()} ${p.unit}</b> · ${fmtMi(d, p.unit)}`;
@@ -666,6 +695,27 @@
       </div>`;
   }
 
+  function legacyCard(s) {
+    const c = colorFor(s.desc), dist = s.dist || 0, unit = s.unit || 'yd';
+    const total = s.startedAt && legacyEnd(s) > s.startedAt ? legacyEnd(s) - s.startedAt : null;
+    return `
+      <div class="card watch">
+        <div class="info">
+          <div class="who">
+            <span class="chip" style="background:${c || 'transparent'};${c ? '' : 'border-style:dashed'}"></span>
+            <span class="name">${esc(s.name)}</span>
+          </div>
+          <div class="desc">${esc(s.desc || ' ')}</div>
+          <div class="count"><b>${s.lengths || 0}</b><span>length${s.lengths === 1 ? '' : 's'} · ${dist.toLocaleString()} ${unit} · ${fmtMi(dist, unit)}</span></div>
+          <div class="stats">
+            <div class="stat"><div class="k">Last 50</div><div class="v">${fmt(s.lastMs)}</div></div>
+            <div class="stat"><div class="k">Avg 50</div><div class="v">${fmt(s.avgMs)}</div></div>
+            <div class="stat"><div class="k">Total</div><div class="v">${fmtClock(total)}</div></div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   function render() {
     const p = pool();
     $('title').innerHTML = laneId
@@ -690,7 +740,7 @@
     const mine = state.swimmers.filter(isMine);
     const others = state.swimmers.filter(s => !isMine(s));
 
-    if (!state.swimmers.length) {
+    if (!state.swimmers.length && !legacy.length) {
       main.innerHTML = `
         <div class="empty">
           <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
@@ -705,7 +755,7 @@
 
     const notStarted = mine.filter(s => !s.startedAt);
     let html = '';
-    if (!mine.length) {
+    if (!mine.length && others.length) {
       html += `<div class="banner"><b>Another phone is counting this lane</b>You'll see their counts here live. To split the lane, add your own swimmers — or take over any of theirs.</div>`;
     }
     html += mine.map(sw => card(sw, true)).join('');
@@ -716,6 +766,11 @@
     if (others.length) {
       html += `<div class="sec"><h2>On other phones</h2>${others.length > 1 ? `<button class="tool" data-act="takeall">Take over all ${others.length}</button>` : ''}</div>`;
       html += others.map(sw => card(sw, false)).join('');
+    }
+    if (legacy.length) {
+      html += `<div class="sec"><h2>Counted earlier</h2></div>
+        <p class="hint" style="margin:0 2px 8px">Saved by the earlier version of the app, so only totals are kept (no lap-by-lap splits).</p>`;
+      html += legacy.slice().sort((a, b) => (b.lengths || 0) - (a.lengths || 0)).map(legacyCard).join('');
     }
     main.innerHTML = html;
 
@@ -885,7 +940,7 @@
     $('poolLen').value = state.pool;
     $('myName').value = me.name || '';
     $('laneTitle').textContent = laneId ? 'Lane settings' : 'Choose your lane';
-    $('exportRow').hidden = !laneId || !state.swimmers.length;
+    $('exportRow').hidden = !laneId || (!state.swimmers.length && !legacy.length);
     $('dangerRow').hidden = !laneId || !state.swimmers.some(isMine);
     $('scoreHint').hidden = !DB;
     $('laneSheet').classList.add('open');
@@ -931,7 +986,8 @@
       const st = stats(sw);
       lines.push(`${sw.name}${sw.desc ? ' (' + sw.desc + ')' : ''}: ${st.lengths} lengths = ${st.dist} ${p.unit} (${fmtMi(st.dist, p.unit)})${st.avg ? `, avg ${sl} ${fmt(st.avg)}` : ''}`);
     }
-    const total = distOf(state.swimmers);
+    for (const s of legacy) lines.push(`${s.name}${s.desc ? ' (' + s.desc + ')' : ''}: ${s.lengths || 0} lengths = ${s.dist || 0} ${p.unit} (${fmtMi(s.dist || 0, p.unit)})${s.avgMs ? `, avg ${sl} ${fmt(s.avgMs)}` : ''}`);
+    const total = distOf(state.swimmers) + legacyDist();
     lines.push(`Lane total: ${total.toLocaleString()} ${p.unit} (${fmtMi(total, p.unit)})`);
     const text = lines.join('\n');
     try {
@@ -961,9 +1017,14 @@
         ...splits.map(sec)
       ]);
     }
-    const total = distOf(state.swimmers);
+    for (const s of legacy) {
+      const end = legacyEnd(s);
+      rows.push([me.session, me.lane, s.name, s.desc || '', s.lengths || 0, '', s.dist || 0, miles(s.dist || 0, p.unit).toFixed(2), clock(s.startedAt),
+        s.startedAt && end > s.startedAt ? sec(end - s.startedAt) : '', sec(s.avgMs), s.avgMs ? fmt(s.avgMs) : '']);
+    }
+    const total = distOf(state.swimmers) + legacyDist();
     rows.push([]);
-    rows.push([me.session, me.lane, 'Lane total', '', state.swimmers.reduce((a, s) => a + stats(s).lengths, 0), '', total, miles(total, p.unit).toFixed(2)]);
+    rows.push([me.session, me.lane, 'Lane total', '', state.swimmers.reduce((a, s) => a + stats(s).lengths, 0) + legacy.reduce((a, s) => a + (s.lengths || 0), 0), '', total, miles(total, p.unit).toFixed(2)]);
     const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const csv = '﻿' + rows.map(r => r.map(cell).join(',')).join('\r\n');
     const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
