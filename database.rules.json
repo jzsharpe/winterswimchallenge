@@ -11,7 +11,7 @@
             ".validate": "!newData.exists() || (newData.hasChildren(['lane', 'updatedAt']) && newData.child('lane').isString() && newData.child('lane').val().length <= 20 && newData.child('updatedAt').isNumber())",
             "swimmers": {
               "$i": {
-                ".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('lengths').isNumber()"
+                ".validate": "$i.matches(/^[a-z0-9]{1,12}$/) && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('lengths').isNumber()"
               }
             }
           }

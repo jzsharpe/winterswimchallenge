@@ -231,7 +231,7 @@
         if (!groups.has(key)) groups.set(key, { session, lane: label, unit: p.unit || 'yd', phones: [], swimmers: [] });
         const g = groups.get(key);
         if (!g.phones.includes(p)) g.phones.push(p);
-        g.swimmers.push({ ...s, key: `${p.id}/${i}/${s.name}`, unit: p.unit || 'yd' });
+        g.swimmers.push({ ...s, key: `${p.id}/${s.id || i}`, unit: p.unit || 'yd', by: s.counter || p.id, seen: s.u || p.updatedAt || 0 });
       });
     }
     const lanes = [...groups.values()]
@@ -280,23 +280,30 @@
     }
 
     const laneCard = l => {
-      const quietPhone = l.phones.find(p => now - (p.updatedAt || 0) > STALE_WARN_MS && p.swimmers.some(s => s.startedAt && !s.finishedAt));
-      // Same swimmer name on two different phones in one lane — probably being double-counted.
+      // Counting phones in this lane (each swimmer is claimed by one phone).
+      const byPhone = {};
+      for (const s of l.swimmers) (byPhone[s.by] = byPhone[s.by] || []).push(s);
+      const counters = Object.keys(byPhone).length;
+      const quiet = Object.values(byPhone)
+        .filter(list => list.some(s => s.startedAt && !s.finishedAt))
+        .map(list => Math.max(...list.map(s => s.seen)))
+        .filter(t => now - t > STALE_WARN_MS);
+      // Same swimmer name twice in one lane — probably being double-counted.
       const nameCount = {};
       for (const s of l.swimmers) { const n = s.name.trim().toLowerCase(); nameCount[n] = (nameCount[n] || 0) + 1; }
       const rows = l.swimmers.slice().sort((a, b) => b.lengths - a.lengths).map(s => {
         const c = colorFor(s.desc);
-        const dup = l.phones.length > 1 && nameCount[s.name.trim().toLowerCase()] > 1;
+        const dup = nameCount[s.name.trim().toLowerCase()] > 1;
         return `<div class="row ${s.finishedAt ? 'done' : ''} ${changed.has(s.key) ? 'bump' : ''}">
           <span class="chip" style="background:${c || 'transparent'}"></span>
-          <div class="nm">${esc(s.name)}<small>${dup ? '<span class="dup">⚠ on 2 phones</span> · ' : ''}${s.avgMs ? 'avg 50 ' + fmt(s.avgMs) : (s.startedAt ? 'swimming' : 'not started')}${s.desc ? ' · ' + esc(s.desc) : ''}</small></div>
+          <div class="nm">${esc(s.name)}<small>${dup ? '<span class="dup">⚠ listed twice</span> · ' : ''}${s.avgMs ? 'avg 50 ' + fmt(s.avgMs) : (s.startedAt ? 'swimming' : 'not started')}${s.desc ? ' · ' + esc(s.desc) : ''}</small></div>
           <div class="len"><b>${s.lengths}</b><small>${(s.dist || 0).toLocaleString()} ${esc(s.unit)} · ${mi(miles(s.dist, s.unit))}</small></div>
         </div>`;
       }).join('');
       return `<section class="lane">
-        <h2>Lane ${esc(l.lane)} <span>${l.phones.length > 1 ? `${l.phones.length} counters · ` : ''}${distText(l.swimmers)}</span></h2>
+        <h2>Lane ${esc(l.lane)} <span>${counters > 1 ? `${counters} counters · ` : ''}${distText(l.swimmers)}</span></h2>
         ${rows}
-        ${quietPhone ? `<div class="stale">No update for ${ago(now - quietPhone.updatedAt)} — ${l.phones.length > 1 ? 'a' : 'the'} counter's phone may be offline</div>` : ''}
+        ${quiet.length ? `<div class="stale">No update for ${ago(now - Math.min(...quiet))} — ${counters > 1 ? 'a' : 'the'} counter's phone may be offline</div>` : ''}
       </section>`;
     };
 

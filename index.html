@@ -104,6 +104,9 @@
   }
   .banner b { display: block; font-size: 16px; margin-bottom: 2px; }
   .banner .btn { margin-top: 10px; width: 100%; }
+  .sec { display: flex; justify-content: space-between; align-items: center; margin: 18px 2px 8px; }
+  .sec h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .by { font-size: 13px; color: var(--muted); margin: 6px 0 0 26px; }
 
   .card {
     background: var(--card); border: 1px solid var(--line); border-radius: 16px;
@@ -276,11 +279,11 @@
       <button class="btn" id="csvBtn">Download spreadsheet</button>
     </div>
     <div class="actions" id="dangerRow">
-      <button class="btn danger" id="resetCounts">Reset all counts</button>
-      <button class="btn danger" id="resetAll">Clear lane</button>
+      <button class="btn danger" id="resetCounts">Reset my counts</button>
+      <button class="btn danger" id="resetAll">Remove my swimmers</button>
     </div>
     <p class="hint">Everything is saved on this phone, so it's safe to lock the screen or refresh the page.</p>
-    <p class="hint" id="scoreHint" hidden>If another phone picks the same session and lane, it sees the same swimmers but can only watch, so nobody gets counted twice. It can take over counting at any time (say, if your battery dies). Counts also go to the <a id="scoreLink" href="scoreboard.html" target="_blank" style="color:var(--accent)">team scoreboard</a> whenever this phone has signal.</p>
+    <p class="hint" id="scoreHint" hidden>Two phones can share a lane: each one counts only the swimmers it added, and sees the other phone's swimmers live. Any phone can take over a swimmer (say, if a battery dies), so nobody gets counted twice. Counts also go to the <a id="scoreLink" href="scoreboard.html" target="_blank" style="color:var(--accent)">team scoreboard</a> whenever this phone has signal.</p>
   </div>
 </div>
 
@@ -297,7 +300,7 @@
   const EVENT = String(params.get('event') || CFG.event || 'swimathon').replace(/[^\w-]/g, '-').slice(0, 40);
   const SESSIONS = 2, LANES = 8;
   // Storage is tied to the event code, so a new event starts every phone clean.
-  const PREFIX = 'swim2-' + EVENT + (SLOT ? '-' + SLOT : '');
+  const PREFIX = 'swim3-' + EVENT + (SLOT ? '-' + SLOT : '');
   const MIN_GAP_MS = 5000; // ignore a second tap on the same swimmer within 5s
 
   const COLORS = {
@@ -314,6 +317,7 @@
   const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const arr = v => Array.isArray(v) ? v.filter(x => x != null) : (v && typeof v === 'object' ? Object.values(v) : []);
+  const newId = () => Math.random().toString(36).slice(2, 9);
 
   // ---------- This phone ----------
   // me = { deviceId, name, session, lane, pool }
@@ -323,119 +327,105 @@
   saveMe();
 
   // ---------- The lane this phone has open ----------
-  // state = { pool, updatedAt, role, swimmers:[{id,name,desc,startedAt,finishedAt,taps[],extra[]}] }
+  // Each swimmer is claimed by the phone counting them (swimmer.counter = that phone's id).
+  // Several phones can share a lane: each one only taps, and only saves, its own swimmers.
+  // state = { pool, removed:[ids], swimmers:[{id,name,desc,startedAt,finishedAt,taps[],extra[],counter,counterName,addedAt,u,synced}] }
   //   taps  = times of each + tap (2 lengths each)
   //   extra = times of single lengths (when the clock runs out mid-lap)
   let laneId = null;        // e.g. "s1-l3"
   let state = emptyLane();
-  let role = 'counter';     // 'counter' can tap; 'viewer' only watches (another phone is counting)
-  let remote = null;        // latest copy of this lane from the database
+  let remote;               // latest copy of this lane from the database (undefined until loaded)
   let editingId = null;
+  const isMine = sw => sw.counter === me.deviceId;
 
-  function emptyLane() { return { pool: me.pool || '25yd', updatedAt: 0, swimmers: [] }; }
+  function emptyLane() { return { pool: me.pool || '25yd', swimmers: [], removed: [] }; }
+  function normSwimmer(w, id) {
+    return {
+      id: w.id || id || newId(), name: w.name || '?', desc: w.desc || '',
+      startedAt: w.startedAt || null, finishedAt: w.finishedAt || null,
+      taps: arr(w.taps), extra: arr(w.extra),
+      counter: w.counter || null, counterName: w.counterName || null,
+      addedAt: w.addedAt || w.startedAt || 0, u: w.u || 0, synced: !!w.synced
+    };
+  }
   function normalize(s) {
     s = s && typeof s === 'object' ? s : emptyLane();
     s.pool = s.pool || '25yd';
-    s.swimmers = arr(s.swimmers).map(w => ({
-      id: w.id || Math.random().toString(36).slice(2, 9), name: w.name || '?', desc: w.desc || '',
-      startedAt: w.startedAt || null, finishedAt: w.finishedAt || null,
-      taps: arr(w.taps), extra: arr(w.extra)
-    }));
+    s.swimmers = arr(s.swimmers).map(w => normSwimmer(w));
+    s.removed = arr(s.removed);
     return s;
   }
+  const byAdded = (a, b) => (a.addedAt || 0) - (b.addedAt || 0);
   const laneKey = () => `${PREFIX}-${laneId}`;
   const lanePath = () => `${DB}/events/${EVENT}/lanes/${laneId}`;
-  function saveLocal() { state.role = role; writeJSON(laneKey(), state); }
-  // Called after every change this phone makes.
-  function save() {
-    state.updatedAt = Date.now();
+  function saveLocal() { writeJSON(laneKey(), state); }
+  // Called after every change this phone makes (sw = the swimmer that changed).
+  function save(sw) {
+    if (sw) sw.u = Date.now();
     saveLocal();
     scheduleSync();
   }
 
   // ---------- Joining a lane ----------
-  async function join(session, lane) {
-    const id = `s${session}-l${lane}`;
-    if (laneId && laneId !== id) leave();
+  function join(session, lane) {
+    closeStream();
     me.session = session; me.lane = lane; saveMe();
-    laneId = id;
-    const cached = readJSON(laneKey());
-    state = normalize(cached);
-    role = (cached && cached.role) || 'counter';
+    laneId = `s${session}-l${lane}`;
+    state = normalize(readJSON(laneKey()));
     remote = undefined;
     render();
     if (!DB) return;
     setSync('pending', 'Connecting');
-    try {
-      const r = await fetch(lanePath() + '.json');
-      if (!r.ok) throw new Error(r.status);
-      const rec = await r.json();
-      if (laneId !== id) return;
-      remote = rec;
-      settleRole(true);
-    } catch (e) {
-      setSync('err', 'Offline');
-      if (role === 'counter') scheduleSync(5000);
-    }
-    openStream(id);
+    openStream(laneId);
+    scheduleSync(0);
   }
 
-  // Leaving a lane: send the latest counts and free the lane for another phone to count.
-  function leave() {
-    closeStream();
-    if (!DB || !laneId || role !== 'counter') return;
-    const body = buildBody(); body.counter = null; body.counterName = null;
-    fetch(lanePath() + '.json', { method: 'PUT', body: JSON.stringify(body), keepalive: true }).catch(() => {});
-  }
-
-  // Decide whether this phone counts or watches, based on who holds the lane in the database.
-  function settleRole(initial) {
-    const r = remote;
-    const otherCounter = r && r.counter && r.counter !== me.deviceId;
-    if (otherCounter) {
-      if (role === 'counter' && !initial) {
-        toast(`${r.counterName || 'Another phone'} took over counting this lane`);
-        buzz([40, 80, 40]);
-      }
-      role = 'viewer';
-      adoptRemote();
-      setSync('ok', 'Watching');
-      render();
-      return;
+  // Combine the database copy with this phone's copy.
+  // Other phones' swimmers come from the database; this phone's own swimmers are kept as they are here
+  // (this phone is the only one that changes them), unless another phone took one over.
+  function mergeRemote() {
+    if (remote === undefined) return;
+    const rMap = new Map();
+    for (const [id, w] of Object.entries((remote && remote.swimmers) || {})) if (w) rMap.set(w.id || id, normSwimmer(w, id));
+    const out = [], lost = [];
+    for (const sw of state.swimmers) {
+      const r = rMap.get(sw.id);
+      rMap.delete(sw.id);
+      if (isMine(sw)) {
+        if (r && r.counter && r.counter !== me.deviceId) { out.push({ ...r, synced: true }); lost.push(r); }
+        else out.push(sw);
+      } else if (r) out.push({ ...r, synced: true });
     }
-    if (initial) {
-      // Nobody else is counting, so this phone counts. Keep whichever copy is newer.
-      if (r && (r.updatedAt || 0) > (state.updatedAt || 0)) adoptRemote();
-      role = 'counter';
-      saveLocal();
-      scheduleSync(0);
-      render();
-    } else if (role === 'viewer') {
-      adoptRemote();
-      render();
-    }
-  }
-  function adoptRemote() {
-    const keepRole = role;
-    state = normalize(remote ? JSON.parse(JSON.stringify(remote)) : null);
-    state.updatedAt = (remote && remote.updatedAt) || 0;
-    role = keepRole;
+    for (const r of rMap.values()) if (!state.removed.includes(r.id)) out.push({ ...r, synced: true });
+    state.swimmers = out.sort(byAdded);
+    if (remote && remote.pool) state.pool = remote.pool;
     saveLocal();
+    if (lost.length) tookOverToast(lost);
+  }
+  function tookOverToast(list) {
+    const who = list[0].counterName ? `${list[0].counterName}’s phone` : 'Another phone';
+    toast(`${who} is now counting ${list.map(s => s.name).join(', ')}`);
+    buzz([40, 80, 40]);
   }
 
-  async function takeOver() {
-    const who = remote && remote.counter && remote.counter !== me.deviceId ? (remote.counterName || 'the other phone') : null;
-    if (who && !confirm(`Take over counting from ${who}?\n\nOnly one phone can count a lane at a time — theirs will switch to watching.`)) return;
+  async function takeOver(ids) {
+    const list = state.swimmers.filter(s => ids.includes(s.id) && !isMine(s));
+    if (!list.length) return;
+    const names = list.length > 3 ? `these ${list.length} swimmers` : list.map(s => s.name).join(', ');
+    const holders = [...new Set(list.map(s => s.counterName || 'another phone'))].join(' / ');
+    if (!confirm(`Count ${names} on this phone?\n\nThey're being counted on ${holders}, which will switch to watching them.`)) return;
+    const upd = { updatedAt: Date.now() };
+    for (const sw of list) {
+      upd[`swimmers/${sw.id}/counter`] = me.deviceId;
+      upd[`swimmers/${sw.id}/counterName`] = me.name || null;
+    }
     try {
-      const r = await fetch(lanePath() + '.json', { method: 'PATCH', body: JSON.stringify({
-        session: String(me.session), lane: String(me.lane), updatedAt: Date.now(),
-        counter: me.deviceId, counterName: me.name || null, counterAt: Date.now()
-      }) });
+      const r = await fetch(lanePath() + '.json', { method: 'PATCH', body: JSON.stringify(upd) });
       if (!r.ok) throw new Error(r.status);
-      role = 'counter';
+      for (const sw of list) { sw.counter = me.deviceId; sw.counterName = me.name || null; sw.synced = true; }
       saveLocal();
-      setSync('ok', 'Live');
-      toast(`You're counting Lane ${me.lane} now`);
+      closeSheets();
+      toast(`You're counting ${list.length === 1 ? list[0].name : list.length + ' swimmers'} now`);
       buzz(30);
       render();
     } catch (e) {
@@ -458,12 +448,12 @@
         ? Object.entries(msg.data || {}).reduce((root, [k, v]) => applyAt(root, msg.path.replace(/\/$/, '') + '/' + k, v), remote)
         : applyAt(remote, msg.path, msg.data);
       streamUp = true;
-      if (role === 'viewer') setSync('ok', 'Watching');
-      settleRole(false);
+      mergeRemote();
+      render();
     };
     es.addEventListener('put', handle(false));
     es.addEventListener('patch', handle(true));
-    es.onerror = () => { streamUp = false; if (role === 'viewer') setSync('err', 'Offline'); };
+    es.onerror = () => { streamUp = false; };
     es.addEventListener('cancel', () => { es.close(); setTimeout(() => openStream(id), 5000); });
   }
   function applyAt(root, path, data) {
@@ -480,57 +470,77 @@
     return root;
   }
 
-  // ---------- Sending this lane to the database ----------
+  // ---------- Sending this phone's swimmers to the database ----------
   let syncTimer = null, syncing = false, syncAgain = false;
   function setSync(cls, label) {
     const el = $('syncDot');
     el.hidden = false; el.className = 'sync ' + cls; el.textContent = label;
   }
   function scheduleSync(delay = 400) {
-    if (!DB || !laneId || role !== 'counter') return;
+    if (!DB || !laneId) return;
     setSync('pending', 'Sending');
     clearTimeout(syncTimer);
     syncTimer = setTimeout(pushSync, delay);
   }
-  function buildBody() {
-    const p = pool();
+  function swimmerBody(sw) {
+    const st = stats(sw);
     return {
-      session: String(me.session), lane: String(me.lane), pool: state.pool, unit: p.unit,
-      updatedAt: state.updatedAt || Date.now(), counter: me.deviceId, counterName: me.name || null,
-      swimmers: state.swimmers.map(sw => {
-        const st = stats(sw);
-        return {
-          id: sw.id, name: sw.name.slice(0, 60), desc: (sw.desc || '').slice(0, 80),
-          startedAt: sw.startedAt || null, finishedAt: sw.finishedAt || null,
-          taps: sw.taps, extra: sw.extra,
-          lengths: st.lengths, dist: st.dist,
-          avgMs: st.avg == null ? null : Math.round(st.avg),
-          lastMs: st.last == null ? null : Math.round(st.last),
-          lastTap: st.lastMark || null
-        };
-      })
+      id: sw.id, name: sw.name.slice(0, 60), desc: (sw.desc || '').slice(0, 80),
+      counter: me.deviceId, counterName: me.name || null, addedAt: sw.addedAt || null, u: sw.u || Date.now(),
+      startedAt: sw.startedAt || null, finishedAt: sw.finishedAt || null,
+      taps: sw.taps, extra: sw.extra,
+      lengths: st.lengths, dist: st.dist,
+      avgMs: st.avg == null ? null : Math.round(st.avg),
+      lastMs: st.last == null ? null : Math.round(st.last),
+      lastTap: st.lastMark || null
     };
   }
   async function pushSync() {
-    if (role !== 'counter' || !laneId) return;
+    if (!laneId) return;
     if (syncing) { syncAgain = true; return; }
     syncing = true;
     const id = laneId;
     try {
-      // Check nobody took this lane over while we were offline, so we never overwrite their counts.
-      const c = await fetch(lanePath() + '/counter.json');
-      if (!c.ok) throw new Error(c.status);
-      const holder = await c.json();
+      const mine = state.swimmers.filter(isMine);
+      if (!mine.length && !state.removed.length && !state.poolChanged) { setSync('ok', 'Live'); return; }
+      // Read the lane first so we never overwrite a swimmer another phone took over while we were offline.
+      const g = await fetch(lanePath() + '.json');
+      if (!g.ok) throw new Error(g.status);
+      const rec = await g.json();
       if (laneId !== id) return;
-      if (holder && holder !== me.deviceId) {
-        const r = await fetch(lanePath() + '.json');
-        if (r.ok) remote = await r.json();
-        toast(`${(remote && remote.counterName) || 'Another phone'} took over this lane while you were offline. This phone is watching now.`);
-        settleRole(false);
-        return;
+      const rsw = (rec && rec.swimmers) || {};
+      const p = pool();
+      const upd = { session: String(me.session), lane: String(me.lane), pool: state.pool, unit: p.unit, updatedAt: Date.now() };
+      const sending = [], lost = [];
+      for (const sw of mine) {
+        const r = rsw[sw.id];
+        if ((r && r.counter && r.counter !== me.deviceId) || (!r && sw.synced)) { lost.push(sw.id); continue; }
+        upd['swimmers/' + sw.id] = swimmerBody(sw);
+        sending.push(sw);
       }
-      const r = await fetch(lanePath() + '.json', { method: 'PUT', body: JSON.stringify(buildBody()) });
-      if (!r.ok) throw new Error(r.status);
+      const removing = state.removed.slice();
+      for (const rid of removing) {
+        const r = rsw[rid];
+        if (r && (!r.counter || r.counter === me.deviceId)) upd['swimmers/' + rid] = null;
+      }
+      const res = await fetch(lanePath() + '.json', { method: 'PATCH', body: JSON.stringify(upd) });
+      if (!res.ok) throw new Error(res.status);
+      if (laneId !== id) return;
+      sending.forEach(sw => { sw.synced = true; });
+      state.removed = state.removed.filter(x => !removing.includes(x));
+      state.poolChanged = false;
+      if (lost.length) {
+        // Taken over (or removed) on another phone while this one was offline.
+        const theirs = [];
+        state.swimmers = state.swimmers.flatMap(sw => {
+          if (!lost.includes(sw.id)) return [sw];
+          if (!rsw[sw.id]) return [];
+          const t = normSwimmer(rsw[sw.id], sw.id); t.synced = true; theirs.push(t); return [t];
+        });
+        if (theirs.length) tookOverToast(theirs);
+        render();
+      }
+      saveLocal();
       setSync('ok', 'Live');
     } catch (e) {
       setSync('err', 'Offline');
@@ -540,6 +550,12 @@
       syncing = false;
       if (syncAgain) { syncAgain = false; scheduleSync(0); }
     }
+  }
+  // Send anything pending right away (used before switching lanes). Gives up after a few seconds.
+  async function flush() {
+    if (!DB || !laneId) return;
+    clearTimeout(syncTimer);
+    await Promise.race([pushSync(), new Promise(r => setTimeout(r, 4000))]);
   }
   window.addEventListener('online', () => scheduleSync(0));
 
@@ -566,6 +582,7 @@
     const h = Math.floor(totalS / 3600), m = Math.floor((totalS % 3600) / 60), s = totalS % 60;
     return h ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`;
   }
+  const ago = ms => { const s = Math.round(ms / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} hr ago`; };
 
   function colorFor(desc) {
     const d = (desc || '').toLowerCase();
@@ -587,7 +604,7 @@
     const lastMark = Math.max(n ? sw.taps[n - 1] : 0, x ? sw.extra[x - 1] : 0) || sw.startedAt;
     return { n, x, lengths, dist, last, avg, lastMark };
   }
-  const laneDist = () => state.swimmers.reduce((a, s) => a + stats(s).dist, 0);
+  const distOf = list => list.reduce((a, s) => a + stats(s).dist, 0);
 
   // Lane clock: from the first swimmer's start until now (or until the last swimmer finished).
   function laneClock() {
@@ -602,80 +619,32 @@
     const bar = $('clockbar');
     if (!laneId || !state.swimmers.length) { bar.hidden = true; return; }
     bar.hidden = false;
-    const c = laneClock(), p = pool(), d = laneDist();
+    const c = laneClock(), p = pool(), d = distOf(state.swimmers);
     $('clock').textContent = c ? fmtClock(c.ms) : '0:00';
     $('clockLbl').textContent = !c ? 'starts with the first Start' : c.done ? 'total time' : 'elapsed';
     $('laneTotal').innerHTML = `Lane <b>${d.toLocaleString()} ${p.unit}</b> · ${fmtMi(d, p.unit)}`;
   }
 
   // ---------- Rendering ----------
-  function render() {
-    const p = pool();
-    $('title').innerHTML = laneId
-      ? `Lane ${me.lane}<small>Session ${me.session} · ${p.len}${p.unit}</small>`
-      : `Lap Counter`;
-    renderClock();
-    const main = $('main');
-    const canCount = role === 'counter';
-
-    if (!laneId) {
-      main.innerHTML = `
-        <div class="empty">
-          <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
-          <p><b>Pick your session and lane</b><br>Then add the swimmers you're counting.</p>
-          <div class="actions" style="max-width:340px;margin:0 auto">
-            <button class="btn primary" id="pickFirst">Choose lane</button>
-          </div>
-        </div>`;
-      $('pickFirst').onclick = openLane;
-      return;
+  function card(sw, mineCard) {
+    const p = pool(), st = stats(sw), c = colorFor(sw.desc);
+    const slNum = splitLabel().replace(/[a-z]+$/, '');
+    const active = sw.startedAt && !sw.finishedAt;
+    let btn = '';
+    if (mineCard) {
+      if (!sw.startedAt) btn = `<button class="big start" data-act="start" data-id="${sw.id}"><span class="plus">Start</span><span class="lbl">clock</span></button>`;
+      else if (sw.finishedAt) btn = `<button class="big finished" data-act="edit" data-id="${sw.id}"><span class="plus">Done</span><span class="lbl">${fmtClock(sw.finishedAt - sw.startedAt)}</span></button>`;
+      else btn = `<button class="big" data-act="tap" data-id="${sw.id}" aria-label="Add 2 lengths for ${esc(sw.name)}"><span class="plus">+</span><span class="lbl">2 lengths</span></button>`;
     }
-
-    let banner = '';
-    if (!canCount) {
-      const who = remote && remote.counter ? (remote.counterName ? esc(remote.counterName) + '’s phone' : 'Another phone') : null;
-      const upd = remote && remote.updatedAt ? ` Last update ${ago(Date.now() - remote.updatedAt)}.` : '';
-      banner = `<div class="banner">${who
-        ? `<b>Watching only</b>${who} is counting Session ${me.session}, Lane ${me.lane}. You'll see their counts here live.${upd}`
-        : `<b>No phone is counting this lane</b>Tap below to count it on this phone.${upd}`}
-        <button class="btn primary" id="takeOver">${who ? 'Take over counting' : 'Count this lane'}</button></div>`;
-    }
-
-    if (!state.swimmers.length) {
-      main.innerHTML = banner + `
-        <div class="empty">
-          <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
-          ${canCount ? `<p><b>Session ${me.session} · Lane ${me.lane}</b><br>Add each swimmer you're counting. Tap <b>+</b> every time they touch the wall at your end — that's 2 lengths (${splitLabel()}).</p>
-          <div class="actions" style="max-width:340px;margin:0 auto">
-            <button class="btn primary" id="addFirst">Add a swimmer</button>
-          </div>` : `<p>No swimmers in this lane yet.</p>`}
-        </div>`;
-      if ($('addFirst')) $('addFirst').onclick = () => openSwimmer(null);
-      if ($('takeOver')) $('takeOver').onclick = takeOver;
-      return;
-    }
-
-    const notStarted = state.swimmers.some(s => !s.startedAt);
-    const sl = splitLabel(), slNum = sl.replace(/[a-z]+$/, '');
-
-    main.innerHTML = banner + state.swimmers.map(sw => {
-      const st = stats(sw);
-      const c = colorFor(sw.desc);
-      const active = sw.startedAt && !sw.finishedAt;
-      let btn = '';
-      if (canCount) {
-        if (!sw.startedAt) btn = `<button class="big start" data-act="start" data-id="${sw.id}"><span class="plus">Start</span><span class="lbl">clock</span></button>`;
-        else if (sw.finishedAt) btn = `<button class="big finished" data-act="edit" data-id="${sw.id}"><span class="plus">Done</span><span class="lbl">${fmtClock(sw.finishedAt - sw.startedAt)}</span></button>`;
-        else btn = `<button class="big" data-act="tap" data-id="${sw.id}" aria-label="Add 2 lengths for ${esc(sw.name)}"><span class="plus">+</span><span class="lbl">2 lengths</span></button>`;
-      }
-      const tools = canCount
-        ? `${active ? `<button class="tool" data-act="undo" data-id="${sw.id}">↶ Undo</button>
-             <button class="tool" data-act="single" data-id="${sw.id}">+1 length</button>` : ''}
-           <button class="tool" data-act="edit" data-id="${sw.id}">Edit</button>`
-        : `<button class="tool" data-act="edit" data-id="${sw.id}">Splits</button>`;
-
-      return `
-      <div class="card ${sw.finishedAt ? 'done' : ''} ${canCount ? '' : 'watch'}">
+    const tools = mineCard
+      ? `${active ? `<button class="tool" data-act="undo" data-id="${sw.id}">↶ Undo</button>
+           <button class="tool" data-act="single" data-id="${sw.id}">+1 length</button>` : ''}
+         <button class="tool" data-act="edit" data-id="${sw.id}">Edit</button>`
+      : `<button class="tool" data-act="edit" data-id="${sw.id}">Splits</button>
+         <button class="tool" data-act="take" data-id="${sw.id}">Take over</button>`;
+    const who = mineCard ? '' : `<div class="by">${sw.counter ? `Counted on ${sw.counterName ? esc(sw.counterName) + '’s phone' : 'another phone'}` : 'Not being counted'}${sw.u ? ` · updated ${ago(Date.now() - sw.u)}` : ''}</div>`;
+    return `
+      <div class="card ${sw.finishedAt ? 'done' : ''} ${mineCard ? '' : 'watch'}">
         <div class="info">
           <div class="who">
             <span class="chip" style="background:${c || 'transparent'};${c ? '' : 'border-style:dashed'}"></span>
@@ -690,26 +659,74 @@
               sw.finishedAt ? fmtClock(sw.finishedAt - sw.startedAt) : (sw.startedAt ? fmtClock(Date.now() - st.lastMark) : '–')
             }</div></div>
           </div>
+          ${who}
           <div class="row-tools">${tools}</div>
         </div>
         ${btn}
       </div>`;
-    }).join('') + (canCount ? `
-      <div class="actions">
-        <button class="btn" id="addBtn">+ Add swimmer</button>
-        ${notStarted && state.swimmers.length > 1 ? `<button class="btn go" id="startAll">Start all</button>` : ''}
-      </div>` : '');
+  }
 
-    if ($('takeOver')) $('takeOver').onclick = takeOver;
-    if ($('addBtn')) $('addBtn').onclick = () => openSwimmer(null);
+  function render() {
+    const p = pool();
+    $('title').innerHTML = laneId
+      ? `Lane ${me.lane}<small>Session ${me.session} · ${p.len}${p.unit}</small>`
+      : `Lap Counter`;
+    renderClock();
+    const main = $('main');
+
+    if (!laneId) {
+      main.innerHTML = `
+        <div class="empty">
+          <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
+          <p><b>Pick your session and lane</b><br>Then add the swimmers you're counting.</p>
+          <div class="actions" style="max-width:340px;margin:0 auto">
+            <button class="btn primary" id="pickFirst">Choose lane</button>
+          </div>
+        </div>`;
+      $('pickFirst').onclick = openLane;
+      return;
+    }
+
+    const mine = state.swimmers.filter(isMine);
+    const others = state.swimmers.filter(s => !isMine(s));
+
+    if (!state.swimmers.length) {
+      main.innerHTML = `
+        <div class="empty">
+          <div class="logo-plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
+          <p><b>Session ${me.session} · Lane ${me.lane}</b><br>Add each swimmer you're counting. Tap <b>+</b> every time they touch the wall at your end — that's 2 lengths (${splitLabel()}).</p>
+          <div class="actions" style="max-width:340px;margin:0 auto">
+            <button class="btn primary" id="addFirst">Add a swimmer</button>
+          </div>
+        </div>`;
+      $('addFirst').onclick = () => openSwimmer(null);
+      return;
+    }
+
+    const notStarted = mine.filter(s => !s.startedAt);
+    let html = '';
+    if (!mine.length) {
+      html += `<div class="banner"><b>Another phone is counting this lane</b>You'll see their counts here live. To split the lane, add your own swimmers — or take over any of theirs.</div>`;
+    }
+    html += mine.map(sw => card(sw, true)).join('');
+    html += `<div class="actions">
+        <button class="btn" id="addBtn">+ Add swimmer</button>
+        ${notStarted.length > 1 ? `<button class="btn go" id="startAll">Start all</button>` : ''}
+      </div>`;
+    if (others.length) {
+      html += `<div class="sec"><h2>On other phones</h2>${others.length > 1 ? `<button class="tool" data-act="takeall">Take over all ${others.length}</button>` : ''}</div>`;
+      html += others.map(sw => card(sw, false)).join('');
+    }
+    main.innerHTML = html;
+
+    $('addBtn').onclick = () => openSwimmer(null);
     const sa = $('startAll');
     if (sa) sa.onclick = () => {
       const now = Date.now();
-      state.swimmers.forEach(s => { if (!s.startedAt) s.startedAt = now; });
+      notStarted.forEach(s => { s.startedAt = now; s.u = now; });
       save(); buzz(30); render();
     };
   }
-  const ago = ms => { const s = Math.round(ms / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} hr ago`; };
 
   // Tick the clocks once a second without re-rendering everything.
   setInterval(() => {
@@ -725,14 +742,16 @@
   $('main').addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
+    if (b.dataset.act === 'takeall') { takeOver(state.swimmers.filter(s => !isMine(s)).map(s => s.id)); return; }
     const sw = state.swimmers.find(s => s.id === b.dataset.id);
     if (!sw) return;
     keepAwake();
     if (b.dataset.act === 'edit') { openSwimmer(sw.id); return; }
-    if (role !== 'counter') return;
+    if (b.dataset.act === 'take') { takeOver([sw.id]); return; }
+    if (!isMine(sw)) return;
     switch (b.dataset.act) {
       case 'start':
-        sw.startedAt = Date.now(); save(); buzz(30); render();
+        sw.startedAt = Date.now(); save(sw); buzz(30); render();
         break;
       case 'tap': {
         const now = Date.now();
@@ -746,8 +765,8 @@
       }
       case 'single':
         sw.extra.push(Date.now());
-        save(); buzz(25); render();
-        toast(`Added 1 length for ${sw.name}`, 'Undo', () => { sw.extra.pop(); save(); render(); });
+        save(sw); buzz(25); render();
+        toast(`Added 1 length for ${sw.name}`, 'Undo', () => { sw.extra.pop(); save(sw); render(); });
         break;
       case 'undo': {
         const lastTap = sw.taps.length ? sw.taps[sw.taps.length - 1] : 0;
@@ -762,7 +781,7 @@
           sw.startedAt = null;
           toast(`${sw.name}'s clock reset`);
         }
-        save(); render();
+        save(sw); render();
         break;
       }
     }
@@ -770,19 +789,19 @@
 
   function addTap(sw, t) {
     sw.taps.push(t);
-    save(); buzz(25); render();
+    save(sw); buzz(25); render();
     const btn = document.querySelector(`[data-act="tap"][data-id="${sw.id}"]`);
     if (btn) btn.classList.add('flash');
   }
 
   // ---------- Swimmer sheet ----------
   function openSwimmer(id) {
-    const canCount = role === 'counter';
     editingId = id;
     const sw = id ? state.swimmers.find(s => s.id === id) : null;
-    $('swTitle').textContent = !canCount && sw ? sw.name : sw ? 'Edit swimmer' : 'Add swimmer';
-    $('swFields').hidden = !canCount;
-    $('swSave').hidden = !canCount;
+    const canEdit = !sw || isMine(sw);
+    $('swTitle').textContent = !canEdit ? sw.name : sw ? 'Edit swimmer' : 'Add swimmer';
+    $('swFields').hidden = !canEdit;
+    $('swSave').hidden = !canEdit;
     $('swName').value = sw ? sw.name : '';
     $('swDesc').value = sw ? sw.desc : '';
     const extra = $('swExtra');
@@ -800,41 +819,48 @@
       const singles = st.x ? `<p class="hint">Plus ${st.x} single length${st.x === 1 ? '' : 's'}.</p>` : '';
       extra.innerHTML = `
         ${splitsHtml}${singles}
-        ${!st.n && !st.x && !canCount ? '<p class="hint">No laps yet.</p>' : ''}
-        ${canCount ? `<div class="actions">
+        ${!st.n && !st.x && !canEdit ? '<p class="hint">No laps yet.</p>' : ''}
+        ${canEdit ? `<div class="actions">
           ${sw.startedAt && !sw.finishedAt ? `<button class="btn" id="swFinish">Finished swimming</button>` : ''}
           ${sw.finishedAt ? `<button class="btn" id="swResume">Resume counting</button>` : ''}
           <button class="btn danger" id="swRemove">Remove swimmer</button>
-        </div>` : ''}`;
+        </div>` : `<div class="actions"><button class="btn primary" id="swTake">Take over counting ${esc(sw.name)}</button></div>`}`;
       const f = $('swFinish');
-      if (f) f.onclick = () => { sw.finishedAt = stats(sw).lastMark; save(); closeSheets(); render(); };
+      if (f) f.onclick = () => { sw.finishedAt = stats(sw).lastMark; save(sw); closeSheets(); render(); };
       const r = $('swResume');
-      if (r) r.onclick = () => { sw.finishedAt = null; save(); closeSheets(); render(); };
+      if (r) r.onclick = () => { sw.finishedAt = null; save(sw); closeSheets(); render(); };
       const rm = $('swRemove');
       if (rm) rm.onclick = () => {
         if (st.lengths && !confirm(`Remove ${sw.name}? Their ${st.lengths} lengths will be lost.`)) return;
         state.swimmers = state.swimmers.filter(s => s.id !== sw.id);
+        if (sw.synced) state.removed.push(sw.id);
         save(); closeSheets(); render();
       };
+      const tk = $('swTake');
+      if (tk) tk.onclick = () => takeOver([sw.id]);
     } else {
       extra.innerHTML = '';
     }
     $('swimmerSheet').classList.add('open');
-    if (canCount) setTimeout(() => $('swName').focus(), 50);
+    if (canEdit) setTimeout(() => $('swName').focus(), 50);
   }
 
   $('swSave').onclick = () => {
-    if (role !== 'counter') return;
     const name = $('swName').value.trim();
     const desc = $('swDesc').value.trim();
     if (!name) { $('swName').focus(); return; }
+    let sw;
     if (editingId) {
-      const sw = state.swimmers.find(s => s.id === editingId);
-      if (sw) { sw.name = name; sw.desc = desc; }
+      sw = state.swimmers.find(s => s.id === editingId);
+      if (!sw || !isMine(sw)) return;
+      sw.name = name; sw.desc = desc;
     } else {
-      state.swimmers.push({ id: Math.random().toString(36).slice(2, 9), name, desc, startedAt: null, finishedAt: null, taps: [], extra: [] });
+      const dup = state.swimmers.find(s => s.name.trim().toLowerCase() === name.toLowerCase());
+      if (dup && !confirm(`${dup.name} is already in this lane${isMine(dup) ? '' : ` (counted on ${dup.counterName ? dup.counterName + '’s phone' : 'another phone'})`}. Add another swimmer named ${name}?`)) return;
+      sw = normSwimmer({ id: newId(), name, desc, counter: me.deviceId, counterName: me.name || null, addedAt: Date.now() });
+      state.swimmers.push(sw);
     }
-    save(); closeSheets(); render();
+    save(sw); closeSheets(); render();
   };
   ['swName', 'swDesc'].forEach(id => $(id).addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); id === 'swName' ? $('swDesc').focus() : $('swSave').click(); }
@@ -857,43 +883,43 @@
     pick = { session: me.session || null, lane: me.lane || null };
     drawPickers();
     $('poolLen').value = state.pool;
-    $('poolLen').disabled = role !== 'counter';
     $('myName').value = me.name || '';
     $('laneTitle').textContent = laneId ? 'Lane settings' : 'Choose your lane';
     $('exportRow').hidden = !laneId || !state.swimmers.length;
-    $('dangerRow').hidden = !laneId || role !== 'counter' || !state.swimmers.length;
+    $('dangerRow').hidden = !laneId || !state.swimmers.some(isMine);
     $('scoreHint').hidden = !DB;
     $('laneSheet').classList.add('open');
   }
   $('menuBtn').onclick = openLane;
-  $('laneSave').onclick = () => {
+  $('laneSave').onclick = async () => {
     if (!(pick.session && pick.lane)) return;
     const newName = $('myName').value.trim().slice(0, 30);
     const nameChanged = newName !== (me.name || '');
     me.name = newName;
-    if (role === 'counter') me.pool = $('poolLen').value;
+    me.pool = $('poolLen').value;
     saveMe();
     const sameLane = laneId === `s${pick.session}-l${pick.lane}`;
     closeSheets();
     if (!sameLane) {
+      if (laneId) await flush(); // send this lane's latest counts before switching
       join(pick.session, pick.lane);
       return;
     }
-    if (role === 'counter' && (state.pool !== $('poolLen').value || nameChanged)) {
-      state.pool = $('poolLen').value;
-      save();
-    }
+    const poolChanged = state.pool !== $('poolLen').value;
+    if (poolChanged) { state.pool = $('poolLen').value; state.poolChanged = true; }
+    if (poolChanged || nameChanged) save();
     render();
   };
 
   $('resetCounts').onclick = () => {
-    if (!confirm('Reset every swimmer\'s lengths and clock? Names stay. This can\'t be undone.')) return;
-    state.swimmers.forEach(s => { s.taps = []; s.extra = []; s.startedAt = null; s.finishedAt = null; });
+    if (!confirm('Reset the lengths and clock for the swimmers you\'re counting? Names stay. This can\'t be undone.')) return;
+    state.swimmers.filter(isMine).forEach(s => { s.taps = []; s.extra = []; s.startedAt = null; s.finishedAt = null; s.u = Date.now(); });
     save(); closeSheets(); render();
   };
   $('resetAll').onclick = () => {
-    if (!confirm(`Remove all swimmers and counts from Session ${me.session}, Lane ${me.lane}? This can't be undone.`)) return;
-    state.swimmers = [];
+    if (!confirm(`Remove the swimmers you're counting (and their counts) from Session ${me.session}, Lane ${me.lane}? Other phones' swimmers stay. This can't be undone.`)) return;
+    for (const s of state.swimmers.filter(isMine)) if (s.synced) state.removed.push(s.id);
+    state.swimmers = state.swimmers.filter(s => !isMine(s));
     save(); closeSheets(); render();
   };
 
@@ -905,7 +931,7 @@
       const st = stats(sw);
       lines.push(`${sw.name}${sw.desc ? ' (' + sw.desc + ')' : ''}: ${st.lengths} lengths = ${st.dist} ${p.unit} (${fmtMi(st.dist, p.unit)})${st.avg ? `, avg ${sl} ${fmt(st.avg)}` : ''}`);
     }
-    const total = laneDist();
+    const total = distOf(state.swimmers);
     lines.push(`Lane total: ${total.toLocaleString()} ${p.unit} (${fmtMi(total, p.unit)})`);
     const text = lines.join('\n');
     try {
@@ -915,7 +941,7 @@
     catch (e) { prompt('Copy these results:', text); }
   };
 
-  // Spreadsheet (CSV) — one row per swimmer, splits in seconds as columns.
+  // Spreadsheet (CSV) — one row per swimmer in the lane, splits in seconds as columns.
   $('csvBtn').onclick = () => {
     const p = pool(), sl = splitLabel();
     const sec = ms => ms == null ? '' : (Math.round(ms / 100) / 10).toFixed(1);
@@ -935,7 +961,7 @@
         ...splits.map(sec)
       ]);
     }
-    const total = laneDist();
+    const total = distOf(state.swimmers);
     rows.push([]);
     rows.push([me.session, me.lane, 'Lane total', '', state.swimmers.reduce((a, s) => a + stats(s).lengths, 0), '', total, miles(total, p.unit).toFixed(2)]);
     const cell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
