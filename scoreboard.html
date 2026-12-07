@@ -99,10 +99,11 @@
     <div class="brand">
       <div class="plate"><img src="team-logo.png" alt="Cambridge Artistic Swimming"></div>
       <div>
-        <h1>Winter Swim Challenge</h1>
+        <h1>Winter Swim Challenge <span id="yearTitle"></span></h1>
         <div class="sub"><span class="live" id="live">Connecting…</span><span id="updated"></span>
           <button class="fs" id="fsBtn">Full screen</button>
-          <button class="fs" id="csvBtn">Download results</button></div>
+          <button class="fs" id="csvBtn">Download results</button>
+          <select class="fs" id="yearPick" aria-label="Year"></select></div>
       </div>
     </div>
     <div class="total">
@@ -114,13 +115,20 @@
   <div id="body"></div>
 </div>
 
-<script src="config.js?v=3"></script>
+<script src="config.js?v=4"></script>
 <script>
 (() => {
   const CFG = window.SWIM_CONFIG || {};
   const DB = (CFG.databaseURL || '').replace(/\/+$/, '');
   const params = new URLSearchParams(location.search);
-  const EVENT = String(params.get('event') || CFG.event || 'swimathon').replace(/[^\w-]/g, '-');
+  // Year: ?year=2026, otherwise the current calendar year. Each year is its own event.
+  const FIRST_YEAR = +CFG.firstYear || 2026;
+  const THIS_YEAR = Math.max(new Date().getFullYear(), FIRST_YEAR);
+  const YEAR = Math.min(Math.max(+params.get('year') || THIS_YEAR, FIRST_YEAR), THIS_YEAR);
+  const YEARS = Array.from({ length: THIS_YEAR - FIRST_YEAR + 1 }, (_, i) => THIS_YEAR - i);
+  const EVENT = String(params.get('event') || `${CFG.eventPrefix || 'winter-swim-challenge'}-${YEAR}`).replace(/[^\w-]/g, '-').slice(0, 40);
+  const PAST = !params.get('event') && YEAR < THIS_YEAR; // earlier years are view-only
+  const yearURL = y => { const u = new URL(location.href); u.searchParams.delete('event'); if (y === THIS_YEAR) u.searchParams.delete('year'); else u.searchParams.set('year', y); return u.href; };
   const STALE_HIDE_MS = 12 * 3600 * 1000; // hide lanes not updated in 12 hours (old test data)
   // Show specific swimmers under a different lane than their phone's current lane name.
   // { phoneId: { swimmerName: lane } } — scoreboard display only; phones are unaffected.
@@ -377,6 +385,12 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
+
+  $('yearTitle').textContent = params.get('event') ? '' : YEAR;
+  $('yearPick').hidden = YEARS.length < 2 || !!params.get('event');
+  $('yearPick').innerHTML = YEARS.map(y => `<option value="${y}" ${y === YEAR ? 'selected' : ''}>${y}</option>`).join('');
+  $('yearPick').onchange = () => { location.href = yearURL(+$('yearPick').value); };
+  document.title = `Winter Swim Challenge ${params.get('event') ? '' : YEAR} Scoreboard`;
 
   $('fsBtn').onclick = () => {
     const d = document.documentElement;

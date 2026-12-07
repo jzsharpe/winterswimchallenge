@@ -252,6 +252,10 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="laneTitle">
     <h2 id="laneTitle">Choose your lane</h2>
     <div class="field">
+      <label for="yearPick">Year</label>
+      <select id="yearPick"></select>
+    </div>
+    <div class="field">
       <label>Session</label>
       <div class="seg two" id="sessPick"></div>
     </div>
@@ -289,7 +293,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="config.js?v=3"></script>
+<script src="config.js?v=4"></script>
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
@@ -297,7 +301,14 @@
   const SLOT = (params.get('slot') || '').replace(/[^\w-]/g, '').slice(0, 20);
   const CFG = window.SWIM_CONFIG || {};
   const DB = (CFG.databaseURL || '').replace(/\/+$/, '');
-  const EVENT = String(params.get('event') || CFG.event || 'swimathon').replace(/[^\w-]/g, '-').slice(0, 40);
+  // Year: ?year=2026, otherwise the current calendar year. Each year is its own event.
+  const FIRST_YEAR = +CFG.firstYear || 2026;
+  const THIS_YEAR = Math.max(new Date().getFullYear(), FIRST_YEAR);
+  const YEAR = Math.min(Math.max(+params.get('year') || THIS_YEAR, FIRST_YEAR), THIS_YEAR);
+  const YEARS = Array.from({ length: THIS_YEAR - FIRST_YEAR + 1 }, (_, i) => THIS_YEAR - i);
+  const EVENT = String(params.get('event') || `${CFG.eventPrefix || 'winter-swim-challenge'}-${YEAR}`).replace(/[^\w-]/g, '-').slice(0, 40);
+  const PAST = !params.get('event') && YEAR < THIS_YEAR; // earlier years are view-only
+  const yearURL = y => { const u = new URL(location.href); u.searchParams.delete('event'); if (y === THIS_YEAR) u.searchParams.delete('year'); else u.searchParams.set('year', y); return u.href; };
   const SESSIONS = 2, LANES = 8;
   // Storage is tied to the event code, so a new event starts every phone clean.
   const PREFIX = 'swim3-' + EVENT + (SLOT ? '-' + SLOT : '');
@@ -321,9 +332,11 @@
 
   // ---------- This phone ----------
   // me = { deviceId, name, session, lane, pool }
-  const me = readJSON(PREFIX + '-me') || {};
+  // (kept across years, so switching the Year picker keeps your session and lane)
+  const ME_KEY = 'swim3-me' + (SLOT ? '-' + SLOT : '');
+  const me = readJSON(ME_KEY) || readJSON(PREFIX + '-me') || {};
   if (!me.deviceId) me.deviceId = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const saveMe = () => writeJSON(PREFIX + '-me', me);
+  const saveMe = () => writeJSON(ME_KEY, me);
   saveMe();
 
   // ---------- The lane this phone has open ----------
@@ -526,6 +539,7 @@
   }
   async function pushSync() {
     if (!laneId) return;
+    if (PAST) { setSync('ok', 'Live'); return; }
     if (syncing) { syncAgain = true; return; }
     syncing = true;
     const id = laneId;
@@ -670,8 +684,8 @@
            <button class="tool" data-act="single" data-id="${sw.id}">+1 length</button>` : ''}
          <button class="tool" data-act="edit" data-id="${sw.id}">Edit</button>`
       : `<button class="tool" data-act="edit" data-id="${sw.id}">Splits</button>
-         <button class="tool" data-act="take" data-id="${sw.id}">Take over</button>`;
-    const who = mineCard ? '' : `<div class="by">${sw.counter ? `Counted on ${sw.counterName ? esc(sw.counterName) + '’s phone' : 'another phone'}` : 'Not being counted'}${sw.u ? ` · updated ${ago(Date.now() - sw.u)}` : ''}</div>`;
+         ${PAST ? '' : `<button class="tool" data-act="take" data-id="${sw.id}">Take over</button>`}`;
+    const who = mineCard || PAST ? '' : `<div class="by">${sw.counter ? `Counted on ${sw.counterName ? esc(sw.counterName) + '’s phone' : 'another phone'}` : 'Not being counted'}${sw.u ? ` · updated ${ago(Date.now() - sw.u)}` : ''}</div>`;
     return `
       <div class="card ${sw.finishedAt ? 'done' : ''} ${mineCard ? '' : 'watch'}">
         <div class="info">
@@ -719,8 +733,8 @@
   function render() {
     const p = pool();
     $('title').innerHTML = laneId
-      ? `Lane ${me.lane}<small>Session ${me.session} · ${p.len}${p.unit}</small>`
-      : `Lap Counter`;
+      ? `Lane ${me.lane}<small>Session ${me.session} · ${YEAR}</small>`
+      : `Lap Counter<small>${YEAR}</small>`;
     renderClock();
     const main = $('main');
 
@@ -737,8 +751,16 @@
       return;
     }
 
-    const mine = state.swimmers.filter(isMine);
-    const others = state.swimmers.filter(s => !isMine(s));
+    const mine = PAST ? [] : state.swimmers.filter(isMine);
+    const others = PAST ? state.swimmers : state.swimmers.filter(s => !isMine(s));
+
+    if (PAST) {
+      main.innerHTML = `<div class="banner"><b>${YEAR} results — view only</b>Pick ${THIS_YEAR} under Lane ⚙︎ to count this year.</div>` +
+        (state.swimmers.length || legacy.length
+          ? [...others.map(sw => card(sw, false)), ...legacy.slice().sort((a, b) => (b.lengths || 0) - (a.lengths || 0)).map(legacyCard)].join('')
+          : `<div class="empty"><p>No swimmers in Session ${me.session}, Lane ${me.lane} in ${YEAR}.</p></div>`);
+      return;
+    }
 
     if (!state.swimmers.length && !legacy.length) {
       main.innerHTML = `
@@ -802,6 +824,7 @@
     if (!sw) return;
     keepAwake();
     if (b.dataset.act === 'edit') { openSwimmer(sw.id); return; }
+    if (PAST) return;
     if (b.dataset.act === 'take') { takeOver([sw.id]); return; }
     if (!isMine(sw)) return;
     switch (b.dataset.act) {
@@ -853,7 +876,7 @@
   function openSwimmer(id) {
     editingId = id;
     const sw = id ? state.swimmers.find(s => s.id === id) : null;
-    const canEdit = !sw || isMine(sw);
+    const canEdit = !PAST && (!sw || isMine(sw));
     $('swTitle').textContent = !canEdit ? sw.name : sw ? 'Edit swimmer' : 'Add swimmer';
     $('swFields').hidden = !canEdit;
     $('swSave').hidden = !canEdit;
@@ -879,7 +902,7 @@
           ${sw.startedAt && !sw.finishedAt ? `<button class="btn" id="swFinish">Finished swimming</button>` : ''}
           ${sw.finishedAt ? `<button class="btn" id="swResume">Resume counting</button>` : ''}
           <button class="btn danger" id="swRemove">Remove swimmer</button>
-        </div>` : `<div class="actions"><button class="btn primary" id="swTake">Take over counting ${esc(sw.name)}</button></div>`}`;
+        </div>` : PAST ? '' : `<div class="actions"><button class="btn primary" id="swTake">Take over counting ${esc(sw.name)}</button></div>`}`;
       const f = $('swFinish');
       if (f) f.onclick = () => { sw.finishedAt = stats(sw).lastMark; save(sw); closeSheets(); render(); };
       const r = $('swResume');
@@ -941,11 +964,13 @@
     $('myName').value = me.name || '';
     $('laneTitle').textContent = laneId ? 'Lane settings' : 'Choose your lane';
     $('exportRow').hidden = !laneId || (!state.swimmers.length && !legacy.length);
-    $('dangerRow').hidden = !laneId || !state.swimmers.some(isMine);
+    $('dangerRow').hidden = PAST || !laneId || !state.swimmers.some(isMine);
+    $('yearPick').innerHTML = YEARS.map(y => `<option value="${y}" ${y === YEAR ? 'selected' : ''}>${y}${y === THIS_YEAR ? '' : ' (view only)'}</option>`).join('');
     $('scoreHint').hidden = !DB;
     $('laneSheet').classList.add('open');
   }
   $('menuBtn').onclick = openLane;
+  $('yearPick').onchange = () => { location.href = yearURL(+$('yearPick').value); };
   $('laneSave').onclick = async () => {
     if (!(pick.session && pick.lane)) return;
     const newName = $('myName').value.trim().slice(0, 30);
